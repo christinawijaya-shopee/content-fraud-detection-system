@@ -8,6 +8,8 @@ Shared context for anyone (human or AI session) working in this repo. Read it be
 
 Why it matters (from the team whiteboard): P0 is direct loss, for example a coin case that lost about 6M. P1 is later loss through programs (superstar and creator programs). Whitebox catches known abuse, blackbox catches patterns nobody wrote a rule for.
 
+**Decided 2026-12-09: real data will not be used at all; everything is scoped to the hackathon on dummy data (Kak Juli's tables are scaled to our cycle rules, Tisa's v1/v2 already use them).** The open real-data questions below are kept for reference only.
+
 **The hackathon runs on dummy data.** There is no real data connection. The dashboard replays dummy days as if they were live. Do not describe any number here as a real fraud result.
 
 ## Team and ownership
@@ -30,6 +32,8 @@ python scripts/make_dummy_data.py data/dummy_user_days.csv      # regenerate dum
 python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out [--blackbox dummy]
 python -m cfd.server   --input data/dummy_user_days.csv --port 8000 [--blackbox dummy]
 # Tisa's dummy tables (30 days, 38,111 user-days), a directory instead of one CSV:
+python -m cfd.server --port 8000   # EVERYTHING at once: data/tisa_dummy + tisa_dummy_v2 + kak_juli (5% of its users), 2026-10-01..2026-12-09
+python -m cfd.server --blackbox llm --port 8000   # same, with the AI blackbox (needs OPENAI_API_KEY)
 python -m cfd.server   --input data/tisa_dummy --format tisa --port 8000
 python -m cfd.server   --input data/kak_juli --format kakjuli --sample-pct 10 --port 8000   # Kak Juli's 1M-row tables, 10% of users
 python scripts/eval_kakjuli.py --sample-pct 10   # our flags vs her is_fraud_label (evaluation only)
@@ -57,6 +61,7 @@ user-day CSV ──► blackbox (interface; dummy for now) ───────
 | `cfd/config.py` | Loads and validates the rule table; effective dates; segment fallback. |
 | `cfd/contract.py` | Shared input/output shapes: `UserDay`, `AbnormalCase`, CSV load/write. |
 | `cfd/loaders.py` | Input formats: `csv` (one row per user-day), `tisa` (Tisa's reward, stay and account-record tables) and `kakjuli` (Kak Juli's two exported Hive tables, scaled to our rules). |
+| `cfd/loaders.py` format `all` | Merges `data/tisa_dummy` (v1), `data/tisa_dummy_v2` and `data/kak_juli` into one data set; (date, user) must be unique across parts. Default for `cfd.server`. |
 | `cfd/viewing.py` | Kak Juli's viewing-vs-claim rules V1-V4 (real SD minutes vs claimed); run inside the whitebox when the input has `sd_watch_min`. |
 | `cfd/whitebox.py` | The deterministic rules (`allowances`, `evaluate`, `evaluate_all`). |
 | `cfd/blackbox.py` | `BlackboxDetector` interface, `NullBlackbox`, `DummyBlackbox` (demo only), `make_detector`. |
@@ -115,7 +120,7 @@ Definitions that matter:
 - `abnormal_coins` = coins claimed above the lower of the two allowances. A withdrawal-only violation therefore shows 0.
 - A user flagged by both whitebox and blackbox counts once; for coins we take the larger value (no double counting).
 - Dashboard KPIs: *Active earners* = users with coins claimed > 0. *Withdrawn by abnormal user* = per user, the smaller of coins withdrawn and the excess (so it never exceeds 100%).
-- Coins are shown as Rp at 1 coin = Rp 1, as in Viana's design. This is an assumption, not confirmed.
+- Coins are shown as Rp at 1 coin = Rp 1, as in Viana's design. Confirmed by the user on 2026-12-09.
 
 ## Blackbox
 
@@ -163,6 +168,10 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 - Abnormal coins for V1-V4 = coins claimed x share of claimed minutes with no real viewing.
 - Result on a 10% sample (`scripts/eval_kakjuli.py`): recall 100%, precision ~94.7% (false positives: look-alike heavy users via V3 about 3.6%, no-SD-row users via V1). Labels come from a curated generator, so this is not production accuracy.
 
+## Tisa's dummy data v2 (`data/tisa_dummy_v2/`)
+
+Second package from Tisa, same schema with `_v2` file names: 40 days (2026-10-01..2026-11-09), 74,864 user-days, 5,661 fraud rows (7.6%), ids 10001+ and 91001+ (no overlap with v1), new `fraudster_probe` profile (claims 1-500 coins over the limit). Our whitebox matches her answer key on all 74,864 rows (0 mismatches). Use `--format tisa --input data/tisa_dummy_v2`, or `--format all` for everything (v1 + v2 + Kak Juli).
+
 ## Tisa's dummy data (`data/tisa_dummy/`)
 
 Four CSVs from Tisa (copied unchanged from her package): `dummy_sd_reward_user_1d.csv`, `dummy_sd_user_stay_1d.csv`, `dummy_sd_account_record.csv`, and the answer key `dummy_sd_expected_result.csv`. 30 days (2026-11-10 to 2026-12-09), 38,111 user-days, 4,230 users, 1,634 fraud rows in her key, profiles `normal_user`, `fraudster_inflate`, `fraudster_bot`, `fraudster_multi_wd`, `fraudster_combo` and 33 hand-written `manual` scenarios (ids 1001-1030). Use `--format tisa`; the loader (`cfd/loaders.py`) joins the three input tables. `scroll_depth` has no source there, so it is 0 and the dummy blackbox flags nothing on this data.
@@ -196,7 +205,6 @@ Not done / open:
 - Where `data/tisa_dummy/` and the generated dummy data should live in git (about 7.5 MB for Tisa's four files).
 - The real blackbox model and its reasons.
 - Should ML-only users count any coins as "abnormal"? Today they show 0 because their claims are within the allowed amount.
-- Confirm 1 coin = Rp 1.
 - Whether the first non-dummy run still matches Tisa's KB: the cycle table is unverified against production reward configuration.
 - Seatalk: the daily summary can be sent from the CLI (`cfd.alert --send`) or the dashboard button (`--allow-seatalk-send`); nothing is scheduled, and the signing secret is still not applied.
 - Optional: an interface to edit the cycle rules (today: edit the CSV).

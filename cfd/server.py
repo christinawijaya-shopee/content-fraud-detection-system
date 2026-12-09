@@ -220,9 +220,9 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Serve the coin fraud dashboard.")
-    p.add_argument("--input", type=Path, required=True, help="user-day CSV, or the Tisa tables directory with --format tisa")
-    p.add_argument("--format", choices=FORMATS, default="csv", help="input format (see cfd/loaders.py)")
-    p.add_argument("--sample-pct", type=float, default=100, help="kakjuli format: keep this %% of users")
+    p.add_argument("--input", type=Path, default=Path("data"), help="default: the data/ folder with every dataset (--format all)")
+    p.add_argument("--format", choices=FORMATS, default="all", help="input format (see cfd/loaders.py); default all = every dataset in data/")
+    p.add_argument("--sample-pct", type=float, default=5, help="kakjuli/all formats: keep this %% of Kak Juli's 1M-row users (default 5)")
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--blackbox", choices=BLACKBOX_CHOICES, default="none",

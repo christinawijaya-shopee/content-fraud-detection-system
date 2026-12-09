@@ -15,6 +15,8 @@ python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out
 python -m unittest discover -s tests -t .
 ```
 
+Everything at once (all datasets in `data/`, one dashboard): `python -m cfd.server`.
+
 Kak Juli's tables (CSV exports in `data/kak_juli/`, git-ignored) run with `--format kakjuli --sample-pct 10`; see AGENTS.md for the hackathon scaling.
 
 Tisa's dummy tables (30 days) run with `--format tisa` and a directory:

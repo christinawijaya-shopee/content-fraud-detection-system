@@ -84,3 +84,35 @@ class KakJuliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CombinedTest(unittest.TestCase):
+    def test_load_all_merges_parts_without_collisions(self):
+        from cfd.loaders import load_all
+        root = Path("data")
+        if not (root / "tisa_dummy").is_dir():
+            self.skipTest("data/ parts not present")
+        uds = load_all(root, RULES, sample_pct=1)
+        self.assertEqual([u.grass_date for u in uds], sorted(u.grass_date for u in uds))
+        self.assertEqual(len({(u.grass_date, u.user_id) for u in uds}), len(uds))
+
+    def test_load_all_empty_root_is_an_error(self):
+        from cfd.loaders import load_all
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(DataError):
+            load_all(d, RULES)
+
+    def test_load_all_rejects_a_user_day_in_two_parts(self):
+        from cfd.loaders import load_all
+        with tempfile.TemporaryDirectory() as d:
+            for sub in ("tisa_dummy", "tisa_dummy_v2"):
+                p = Path(d) / sub
+                p.mkdir()
+                pre = "dummy_sd_" if sub == "tisa_dummy" else "dummy_sd_v2_"
+                (p / f"{pre}reward_user_1d.csv").write_text(
+                    "grass_date,user_id,drama_watch_reward_claimed_amt_1d,finish_circle_cnt_drama_task_1d,drama_withdraw_amt_1d\n"
+                    "2026-11-08,5,400,1,0\n")
+                (p / f"{pre}user_stay_1d.csv").write_text("grass_date,user_id,sd_entrypoint_l2,wt_min_1d\n2026-11-08,5,e,5\n")
+                (p / f"{pre}account_record.csv").write_text(
+                    "id,user_id,grass_date,opt_type,state,amount,drama_reward_withdraw_amount\n")
+            with self.assertRaises(DataError):
+                load_all(d, RULES)
