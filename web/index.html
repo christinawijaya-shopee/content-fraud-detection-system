@@ -211,7 +211,7 @@ function render(){
     ["Withdrawn by abnormal user",rp(k.abnormal_coins_withdrawn),wdPct+"% already withdrawn","B"]];
   const KC={N:["var(--t2)","var(--t1)"],P:["var(--pk)","var(--pk)"],B:["var(--bl)","var(--bl)"]};
   $("kpis").innerHTML=KP.map(([t,v,c,tn])=>`<div class="kpi ${tn}" data-ask="kpi" data-name="${t}"><div class="kh"><span class="dot" style="background:${KC[tn][0]}"></span>${t}</div><div class="kv" style="color:${KC[tn][1]}">${v}</div><div class="cap">${c}</div></div>`).join("");
-  $("cap").textContent="Data: "+(data.range?fdate(data.range.start)+" to "+fdate(data.range.end)+" ("+data.range.days+" days, cumulative)":fdate(data.date))+(data.coin_scale>1?" · demo scale ×"+data.coin_scale+" (dummy data)":"");
+  $("cap").textContent="Data: "+(data.range?fdate(data.range.start)+" to "+fdate(data.range.end)+" ("+data.range.days+" days, cumulative)":fdate(data.date));
   $("legend").innerHTML=data.legend.map(l=>`<span><span class="badge ${l.short==="ML"?"B_":"P_"}">${esc(l.short)}</span>${esc(l.label)}</span>`).join("");
 
   const revealed=order.slice(0,rev);
