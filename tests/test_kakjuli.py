@@ -117,3 +117,13 @@ class CombinedTest(unittest.TestCase):
                     "id,user_id,grass_date,opt_type,state,amount,drama_reward_withdraw_amount\n")
             with self.assertRaises(DataError):
                 load_all(d, RULES)
+
+
+class UiCodeTest(unittest.TestCase):
+    def test_real_viewing_rule_is_shown_as_r2(self):
+        from cfd.api import RULE_LEGEND, _short_rules
+        from cfd.contract import AbnormalCase
+        self.assertEqual([r[0] for r in RULE_LEGEND], ["R1", "R2", "R3", "R4", "R5"])
+        mk = lambda codes: AbnormalCase(date(2026, 11, 15), "1", "whitebox", codes, 0, 0, 0, 0, "")
+        self.assertEqual(_short_rules([mk("CLAIM_VS_REAL_VIEWING")]), ["R2"])
+        self.assertEqual(_short_rules([mk("CLAIM_EXCEEDS_DURATION;CLAIM_VS_REAL_VIEWING")]), ["R2"])  # once

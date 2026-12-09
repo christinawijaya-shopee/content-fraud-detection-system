@@ -18,9 +18,12 @@ RULE_LEGEND = [
     ("R3", "WITHDRAW_COUNT_GT_1", "Withdraw > 1x / day"),
     ("R4", "CYCLE_EXCEEDS_DEFINED", "Cycle not defined in rules"),
     ("R5", "CYCLE_DURATION_MISMATCH", "Cycle higher than staytime unlocks"),
-    ("R6", "CLAIM_VS_REAL_VIEWING", "Claimed far more than really viewed"),
 ]
 _CODE_TO_SHORT = {code: short for short, code, _ in RULE_LEGEND}
+# The real-viewing check (cfd/viewing.py) is a separate rule in the logic but is shown as R2 in the UI
+# for now: both compare the claim with how long the user really watched. The row's "Why flagged"
+# text still names the real-viewing tests that matched.
+_CODE_TO_SHORT["CLAIM_VS_REAL_VIEWING"] = "R2"
 BLACKBOX_SHORT = "ML"
 BLACKBOX_LABEL = "Flagged by blackbox model"
 
@@ -79,7 +82,7 @@ def build_day(
         rules, by_cycle, by_duration, _ = whitebox.allowances(ud, ruleset)
         max_allowed = min(by_cycle, by_duration)
         excess = max(ud.coins_claimed - max_allowed, 0)
-        # viewing rules (R6) report coins claimed without real viewing as abnormal too
+        # viewing rules (CLAIM_VS_REAL_VIEWING, shown as R2) report coins claimed without real viewing as abnormal too
         excess = max([excess] + [c.abnormal_coins for c in group if c.source == "whitebox"])
         # cycle 0 has no staytime requirement; undefined cycles show the highest defined one
         reached = min(ud.max_cycle, len(rules))

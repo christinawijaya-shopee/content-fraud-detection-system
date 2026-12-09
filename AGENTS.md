@@ -62,7 +62,7 @@ user-day CSV ──► blackbox (interface; dummy for now) ───────
 | `cfd/contract.py` | Shared input/output shapes: `UserDay`, `AbnormalCase`, CSV load/write. |
 | `cfd/loaders.py` | Input formats: `csv` (one row per user-day), `tisa` (Tisa's reward, stay and account-record tables) and `kakjuli` (Kak Juli's two exported Hive tables, scaled to our rules). |
 | `cfd/loaders.py` format `all` | Merges `data/tisa_dummy` (v1), `data/tisa_dummy_v2` and `data/kak_juli` into one data set; (date, user) must be unique across parts. Default for `cfd.server`. |
-| `cfd/viewing.py` | Kak Juli's viewing-vs-claim rules R6 (real SD minutes vs claimed); run inside the whitebox when the input has `sd_watch_min`. |
+| `cfd/viewing.py` | Kak Juli's viewing-vs-claim rule (internal code CLAIM_VS_REAL_VIEWING, shown as R2 in the UI; real SD minutes vs claimed); run inside the whitebox when the input has `sd_watch_min`. |
 | `cfd/whitebox.py` | The deterministic rules (`allowances`, `evaluate`, `evaluate_all`). |
 | `cfd/blackbox.py` | `BlackboxDetector` interface, `NullBlackbox`, `DummyBlackbox` (demo only), `make_detector`. |
 | `cfd/report.py` | Daily summary and Seatalk message text (building only; nothing is sent here). |
@@ -164,8 +164,8 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 
 `dev_idecbi_mkt.mkt_fraud_sd_dummy_reward_1d` and `..._sd_user_1d`, exported to CSV (1,000,000 reward rows, 935,000 SD rows; 7 days 2026-11-15..21; 105,000 labelled fraud). Query them only read-only via `di scheduler adhoc-task read-submit` (project `idecbi_mkt`, region SG). Use `--format kakjuli [--sample-pct N]`.
 - Her cycles equal her claimed minutes by construction (generator copies one from the other), and her coin rates (~30/cycle normal, ~54 fraud) are generator assumptions, unconfirmed with the task design.
-- **Hackathon scaling (demo only; the real cycle config replaces it):** minutes unchanged; `max_cycle` = cycles our rule table unlocks at those minutes (0-4); coins = min(1, raw coins / (33 x raw cycles)) x our cumulative limit. Withdraw count 1, scroll 0. R1/R2/R4/R5 therefore stay quiet; fraud is caught by her R6 (`cfd/viewing.py`). Missing SD row = 0 minutes (her COALESCE), so the 5,000 "Normal, no SD row" users are flagged: a known false-positive group by her rules.
-- Abnormal coins for R6 = coins claimed x share of claimed minutes with no real viewing.
+- **Hackathon scaling (demo only; the real cycle config replaces it):** minutes unchanged; `max_cycle` = cycles our rule table unlocks at those minutes (0-4); coins = min(1, raw coins / (33 x raw cycles)) x our cumulative limit. Withdraw count 1, scroll 0. R1/R2/R4/R5 therefore stay quiet; fraud is caught by her the real-viewing rule (shown as R2) (`cfd/viewing.py`). Missing SD row = 0 minutes (her COALESCE), so the 5,000 "Normal, no SD row" users are flagged: a known false-positive group by her rules.
+- Abnormal coins for the real-viewing rule = coins claimed x share of claimed minutes with no real viewing.
 - Result on a 10% sample (`scripts/eval_kakjuli.py`): recall 100%, precision ~94.7% (false positives: look-alike heavy users via V3 about 3.6%, no-SD-row users via V1). Labels come from a curated generator, so this is not production accuracy.
 
 ## Tisa's dummy data v2 (`data/tisa_dummy_v2/`)

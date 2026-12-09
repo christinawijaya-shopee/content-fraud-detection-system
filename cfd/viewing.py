@@ -7,7 +7,7 @@ Thresholds are Kak Juli's candidate rules r1-r4, applied on her RAW values:
   claim_amt   = drama_watch_reward_claimed_amt_1d before our coin scaling (UserDay.raw_coins)
   sd_min      = real SD minutes; a missing SD row counts as 0 (her query's COALESCE)
 
-Shown as ONE rule, R6 CLAIM_VS_REAL_VIEWING, which fires when ANY of her four tests matches
+ONE rule, CLAIM_VS_REAL_VIEWING (shown as R2 in the UI), which fires when ANY of her four tests matches
 (the detail text names the tests that matched):
   no real viewing       sd_min = 0
   claimed time          claim_min >= 10 and sd_min < 0.2 * claim_min
@@ -15,7 +15,7 @@ Shown as ONE rule, R6 CLAIM_VS_REAL_VIEWING, which fires when ANY of her four te
   many coins            claim_amt >= 1000 and sd_min < 5
 
 Only runs when the input provides `sd_watch_min` (kakjuli format); other formats skip it.
-Abnormal coins for R6 = coins claimed x share of claimed minutes with no real
+Abnormal coins for the real-viewing rule = coins claimed x share of claimed minutes with no real
 viewing = coins_claimed x max(0, 1 - sd_min / claim_min). No real viewing therefore reports all coins.
 """
 from __future__ import annotations
