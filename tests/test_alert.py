@@ -102,3 +102,63 @@ class SendEndpointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutoSendTests(unittest.TestCase):
+    def start(self, auto, sender):
+        os.environ["SEATALK_WEBHOOK_URL"] = "https://openapi.seatalk.io/webhook/group/test-only"
+        self.addCleanup(os.environ.pop, "SEATALK_WEBHOOK_URL", None)
+        state = server.State(sample_csv(), ROOT / "config" / "cycle_rules.csv")
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(state, True, sender, auto_send=auto))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def test_auto_header_is_refused_unless_auto_send_is_on(self):
+        sent = []
+        base = self.start(False, lambda u, m: sent.append(m) or {})
+        status, _ = SendEndpointTests.post(base, headers={"X-CFD-Confirm": "1", "X-CFD-Auto": "1"})
+        self.assertEqual(status, 403)
+        self.assertEqual(sent, [])
+        with urllib.request.urlopen(f"{base}/api/status") as r:
+            self.assertFalse(json.loads(r.read())["auto_seatalk"])
+
+    def test_auto_send_sends_once_per_date(self):
+        sent = []
+        base = self.start(True, lambda u, m: sent.append(m) or {"message_id": "x"})
+        hdr = {"X-CFD-Confirm": "1", "X-CFD-Auto": "1"}
+        s1, j1 = SendEndpointTests.post(base, headers=hdr)
+        s2, j2 = SendEndpointTests.post(base, headers=hdr)
+        self.assertEqual((s1, j1["sent"]), (200, True))
+        self.assertEqual((s2, j2["sent"]), (200, False))  # same date again: nothing sent
+        self.assertEqual(len(sent), 1)
+        with urllib.request.urlopen(f"{base}/api/status") as r:
+            self.assertTrue(json.loads(r.read())["auto_seatalk"])
+
+
+class PasswordTests(unittest.TestCase):
+    def start(self, password):
+        state = server.State(sample_csv(), ROOT / "config" / "cycle_rules.csv")
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(state, password=password))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    @staticmethod
+    def get(base, auth=None):
+        import base64
+        headers = {"Authorization": "Basic " + base64.b64encode(auth.encode()).decode()} if auth else {}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{base}/api/dates", headers=headers)) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_password_required_when_set(self):
+        base = self.start("s3cret")
+        self.assertEqual(self.get(base), 401)
+        self.assertEqual(self.get(base, "x:wrong"), 401)
+        self.assertEqual(self.get(base, "anyone:s3cret"), 200)
+
+    def test_open_when_no_password(self):
+        self.assertEqual(self.get(self.start(None)), 200)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
 from datetime import date
 
 from . import whitebox
@@ -18,12 +19,12 @@ RULE_LEGEND = [
     ("R3", "WITHDRAW_COUNT_GT_1", "Withdraw > 1x / day"),
     ("R4", "CYCLE_EXCEEDS_DEFINED", "Cycle not defined in rules"),
     ("R5", "CYCLE_DURATION_MISMATCH", "Cycle higher than staytime unlocks"),
-    ("V1", "NO_REAL_VIEWING", "No real SD viewing that day"),
-    ("V2", "CLAIM_TIME_VS_VIEWING", "Claimed minutes far above real viewing"),
-    ("V3", "CYCLES_VS_VIEWING", "Many cycles, little real viewing"),
-    ("V4", "COINS_VS_VIEWING", "Many coins, little real viewing"),
 ]
 _CODE_TO_SHORT = {code: short for short, code, _ in RULE_LEGEND}
+# The real-viewing check (cfd/viewing.py) is a separate rule in the logic but is shown as R2 in the UI
+# for now: both compare the claim with how long the user really watched. The row's "Why flagged"
+# text still names the real-viewing tests that matched.
+_CODE_TO_SHORT["CLAIM_VS_REAL_VIEWING"] = "R2"
 BLACKBOX_SHORT = "ML"
 BLACKBOX_LABEL = "Flagged by blackbox model"
 
@@ -67,6 +68,7 @@ def build_day(
     user_days: list[UserDay],
     cases: list[AbnormalCase],
     ruleset: CycleRuleSet,
+    coin_scale: int = 1,
 ) -> dict:
     todays = {ud.user_id: ud for ud in user_days if ud.grass_date == day}
     arrival = {uid: i for i, uid in enumerate(todays)}  # input order, used for the dashboard replay
@@ -82,7 +84,7 @@ def build_day(
         rules, by_cycle, by_duration, _ = whitebox.allowances(ud, ruleset)
         max_allowed = min(by_cycle, by_duration)
         excess = max(ud.coins_claimed - max_allowed, 0)
-        # viewing rules (V1-V4) report coins claimed without real viewing as abnormal too
+        # viewing rules (CLAIM_VS_REAL_VIEWING, shown as R2) report coins claimed without real viewing as abnormal too
         excess = max([excess] + [c.abnormal_coins for c in group if c.source == "whitebox"])
         # cycle 0 has no staytime requirement; undefined cycles show the highest defined one
         reached = min(ud.max_cycle, len(rules))
@@ -105,13 +107,19 @@ def build_day(
             "why": _why(group),
         })
     rows.sort(key=lambda r: (-r["excess"], -r["withdraw"], r["user"]))
+    if coin_scale != 1:  # demo display scale: ratios between the coin columns stay intact
+        for r in rows:
+            for key in ("coin", "max_allowed", "excess", "withdrawn_abnormal"):
+                r[key] *= coin_scale
+        withdrawn_abnormal *= coin_scale
 
     summary = next((s for s in summarize([c for g in groups.values() for c in g])), None)
     active = sum(1 for ud in todays.values() if ud.coins_claimed > 0)
     abnormal_users = summary.abnormal_users if summary else 0
-    abnormal_coins = summary.abnormal_coins if summary else 0
+    abnormal_coins = (summary.abnormal_coins if summary else 0) * coin_scale
     return {
         "date": day.isoformat(),
+        "coin_scale": coin_scale,
         "kpis": {
             "active_earners": active,
             "abnormal_users": abnormal_users,
@@ -121,4 +129,64 @@ def build_day(
         "rows": rows,
         "legend": [{"short": s, "label": l} for s, _, l in RULE_LEGEND]
         + [{"short": BLACKBOX_SHORT, "label": BLACKBOX_LABEL}],
+    }
+
+
+def build_range(
+    start: date,
+    end: date,
+    user_days: list[UserDay],
+    cases_for_day,
+    ruleset: CycleRuleSet,
+    coin_scale: int = 1,
+) -> dict:
+    """Cumulative view over start..end (inclusive), same shape as build_day.
+
+    Only dates that exist in the data count. Definitions:
+    - abnormal_users and active_earners count each user once, however many days they appear;
+    - abnormal_coins and abnormal_coins_withdrawn are the sums of the daily figures (a user flagged on
+      three days adds three days of coins);
+    - rows are user-days, each carrying its `date`; `seq` is replay order (date, then file order);
+    - `date` is the end date so consumers that only know one date keep working.
+    `cases_for_day(day)` returns that day's cases (whitebox plus blackbox).
+    """
+    if start > end:
+        raise ValueError("start date is after end date")
+    by_day: dict[date, list[UserDay]] = defaultdict(list)
+    for ud in user_days:
+        if start <= ud.grass_date <= end:
+            by_day[ud.grass_date].append(ud)
+    if not by_day:
+        raise ValueError("no data between those dates")
+    rows: list[dict] = []
+    coins = withdrawn = 0
+    abnormal_users: set[str] = set()
+    active: set[str] = set()
+    legend: list[dict] = []
+    for day in sorted(by_day):
+        p = build_day(day, by_day[day], cases_for_day(day), ruleset, coin_scale)
+        for r in p["rows"]:
+            r["date"] = day.isoformat()
+        rows += p["rows"]
+        coins += p["kpis"]["abnormal_coins"]
+        withdrawn += p["kpis"]["abnormal_coins_withdrawn"]
+        abnormal_users.update(r["user"] for r in p["rows"])
+        active.update(ud.user_id for ud in by_day[day] if ud.coins_claimed > 0)
+        legend = p["legend"]
+    rows.sort(key=lambda r: (r["date"], r["seq"]))
+    for i, r in enumerate(rows):
+        r["seq"] = i
+    days = sorted(by_day)
+    return {
+        "date": days[-1].isoformat(),
+        "range": {"start": days[0].isoformat(), "end": days[-1].isoformat(), "days": len(days)},
+        "coin_scale": coin_scale,
+        "kpis": {
+            "active_earners": len(active),
+            "abnormal_users": len(abnormal_users),
+            "abnormal_coins": coins,
+            "abnormal_coins_withdrawn": withdrawn,
+        },
+        "rows": rows,
+        "legend": legend,
     }

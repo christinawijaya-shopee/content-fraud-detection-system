@@ -1,9 +1,9 @@
 """Test the LLM blackbox on Kak Juli's data for ONE date (calls the OpenAI API, costs tokens).
 
 Two views, labels used only here for scoring:
-  A "blind"  Kak Juli's V1-V4 switched off, so the model sees every claimer and must find fraud
+  A "blind"  Kak Juli's the real-viewing rule switched off, so the model sees every claimer and must find fraud
              from the KB and the real-viewing columns alone.
-  B "after"  V1-V4 on (the real setup): the model only sees rows the rules passed, so it can only
+  B "after"  the real-viewing rule on (the real setup): the model only sees rows the rules passed, so it can only
              add flags; any fraud it finds is extra, any normal user it flags is a false positive.
   python scripts/eval_kakjuli_llm.py --date 2026-11-18 --sample-pct 2
 """

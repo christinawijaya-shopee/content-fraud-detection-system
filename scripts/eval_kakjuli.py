@@ -1,7 +1,7 @@
 """Check our flags against Kak Juli's is_fraud_label (evaluation only; labels never reach scoring).
 
   python scripts/eval_kakjuli.py --dir data/kak_juli [--sample-pct 10]
-Prints per-persona flagged counts and overall precision/recall for the whitebox (incl. V1-V4).
+Prints per-persona flagged counts and overall precision/recall for the whitebox (incl. the real-viewing rule).
 """
 from __future__ import annotations
 

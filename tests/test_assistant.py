@@ -63,6 +63,11 @@ class AssistantTests(unittest.TestCase):
         p = system_prompt(self.ruleset(), date(2026, 12, 8))
         self.assertIn("cycle 2: needs 20 total minutes, allows 50,400 total coins", p)
 
+    def test_prompt_asks_for_a_recommended_action_without_inventing_policy(self):
+        p = system_prompt(self.ruleset(), date(2026, 12, 8))
+        self.assertIn("Recommended action:", p)
+        self.assertIn("Do not invent company policy", p)
+
     def test_returns_answer_and_sends_only_selected_facts(self):
         rec = []
         a = Assistant(transport=fake("ok", rec))

@@ -10,7 +10,10 @@ error is reported by /api/status. Binds to localhost only.
 from __future__ import annotations
 
 import argparse
+import base64
+import hmac
 import json
+import os
 import threading
 import time
 from datetime import date
@@ -21,7 +24,8 @@ from urllib.parse import parse_qs, urlparse
 from . import seatalk, whitebox
 from .assistant import Assistant, AssistantError, RateLimited
 from .alert import build_message, label_from_env
-from .api import available_dates, build_day
+from .api import available_dates, build_day, build_range
+from .report import DEFAULT_COIN_SCALE
 from .blackbox import BLACKBOX_CHOICES, make_detector
 from .llm_blackbox import BlackboxError
 from .config import load_cycle_rules
@@ -34,9 +38,10 @@ class State:
     """Holds the latest valid data; reloads when source files change."""
 
     def __init__(self, input_path: Path, rules_csv: Path, blackbox: str = "none", fmt: str = "csv",
-                 sample_pct: float = 100):
+                 sample_pct: float = 100, coin_scale: int = 1):
         self.input_path, self.rules_csv, self.blackbox, self.fmt = input_path, rules_csv, blackbox, fmt
         self.sample_pct = sample_pct
+        self.coin_scale = coin_scale
         self._lock = threading.Lock()
         self._stamp = None
         self.user_days, self.ruleset, self.cases = [], None, []
@@ -92,13 +97,39 @@ class State:
             return base + self._memo[day], None
 
 
+MAX_LLM_RANGE_DAYS = 7  # the AI blackbox runs once per date, so a long range would call the API many times
+
+
+def range_payload(state: State, start: date, end: date) -> dict:
+    """Cumulative dashboard payload for start..end. Raises ValueError for a bad or too long range."""
+    lazy = state.detector is not None and hasattr(state.detector, "detect_day")
+    days = {ud.grass_date for ud in state.user_days if start <= ud.grass_date <= end}
+    if lazy and len(days) > MAX_LLM_RANGE_DAYS:
+        raise ValueError(f"With the AI blackbox on, pick at most {MAX_LLM_RANGE_DAYS} days "
+                         f"(it runs once per day and costs API calls). You picked {len(days)}.")
+    errors: list[str] = []
+
+    def cases(day: date):
+        found, err = state.cases_for_day(day)
+        if err:
+            errors.append(err)
+        return found
+
+    payload = build_range(start, end, state.user_days, cases, state.ruleset, state.coin_scale)
+    payload["data_error"] = state.error
+    payload["blackbox_error"] = errors[0] if errors else None
+    return payload
+
+
 SEND_COOLDOWN_S = 60  # at most one Seatalk send per minute from the dashboard
 
 
-def make_handler(state: State, send_enabled: bool = False, sender=None, assistant: Assistant | None = None):
+def make_handler(state: State, send_enabled: bool = False, sender=None, assistant: Assistant | None = None,
+                 auto_send: bool = False, password: str | None = None):
     sender = sender or seatalk.send_text
     send_lock = threading.Lock()
     last_sent = [None]  # monotonic time of the last successful send
+    auto_sent: set = set()  # dates already auto-sent in this server run (never sent twice)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str) -> None:
@@ -112,7 +143,27 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
         def _json(self, code: int, payload) -> None:
             self._send(code, json.dumps(payload).encode(), "application/json")
 
+        def _auth_ok(self) -> bool:
+            """HTTP Basic auth when a password is set (any user name). Constant-time comparison."""
+            if not password:
+                return True
+            try:
+                given = base64.b64decode((self.headers.get("Authorization") or "")[6:]).decode("utf-8").split(":", 1)[1]
+            except Exception:
+                given = ""
+            if hmac.compare_digest(given.encode(), password.encode()):
+                return True
+            body = b"Password required"
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Coin Fraud Alert"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return False
+
         def do_GET(self):  # noqa: N802
+            if not self._auth_ok():
+                return
             url = urlparse(self.path)
             if url.path in ("/", "/index.html"):
                 self._send(200, (WEB_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
@@ -123,7 +174,8 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
             state.refresh()
             if url.path == "/api/status":
                 self._json(200, {"error": state.error, "seatalk_send_enabled": send_enabled, "blackbox": state.blackbox,
-                                 "assistant_enabled": assistant is not None})
+                                 "assistant_enabled": assistant is not None,
+                                 "auto_seatalk": bool(send_enabled and auto_send)})
             elif url.path == "/api/dates":
                 self._json(200, available_dates(state.user_days))
             elif url.path == "/api/day":
@@ -134,14 +186,30 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
                     self._json(400, {"error": "date must be YYYY-MM-DD"})
                     return
                 day_cases, bb_error = state.cases_for_day(day)
-                payload = build_day(day, state.user_days, day_cases, state.ruleset)
+                payload = build_day(day, state.user_days, day_cases, state.ruleset, state.coin_scale)
                 payload["data_error"] = state.error
                 payload["blackbox_error"] = bb_error
+                self._json(200, payload)
+            elif url.path == "/api/range":
+                q = parse_qs(url.query)
+                try:
+                    start = date.fromisoformat(q.get("start", [""])[0])
+                    end = date.fromisoformat(q.get("end", [""])[0])
+                except ValueError:
+                    self._json(400, {"error": "start and end must be YYYY-MM-DD"})
+                    return
+                try:
+                    payload = range_payload(state, start, end)
+                except ValueError as exc:  # start after end, no data in range, or too long with the AI blackbox
+                    self._json(400, {"error": str(exc)})
+                    return
                 self._json(200, payload)
             else:
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self):  # noqa: N802
+            if not self._auth_ok():
+                return
             url = urlparse(self.path)
             if url.path == "/api/ask":
                 self._ask()
@@ -165,19 +233,28 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
             if not webhook:
                 self._json(500, {"error": "SEATALK_WEBHOOK_URL is not set (see .env.example)"})
                 return
+            auto = self.headers.get("X-CFD-Auto") == "1"
+            if auto and not auto_send:
+                self._json(403, {"error": "Auto-send is off. Start the server with --auto-seatalk."})
+                return
             with send_lock:
+                if auto and day in auto_sent:
+                    self._json(200, {"sent": False, "reason": f"{day} was already sent automatically"})
+                    return
                 if last_sent[0] is not None and time.monotonic() - last_sent[0] < SEND_COOLDOWN_S:
                     wait = int(SEND_COOLDOWN_S - (time.monotonic() - last_sent[0])) + 1
                     self._json(429, {"error": f"Already sent a moment ago. Try again in {wait} s."})
                     return
                 state.refresh()
-                message = build_message(day, state.cases_for_day(day)[0], label_from_env(env))
+                message = build_message(day, state.cases_for_day(day)[0], label_from_env(env), state.coin_scale)
                 try:
                     resp = sender(webhook, message)
                 except Exception as exc:  # report the failure; the message was not confirmed sent
                     self._json(502, {"error": f"Seatalk send failed: {exc}"})
                     return
                 last_sent[0] = time.monotonic()
+                if auto:
+                    auto_sent.add(day)
             self._json(200, {"sent": True, "message_id": resp.get("message_id")})
 
         def _ask(self) -> None:
@@ -198,11 +275,19 @@ def make_handler(state: State, send_enabled: bool = False, sender=None, assistan
                 self._json(400, {"error": "send JSON with date (YYYY-MM-DD), question and optional section"})
                 return
             state.refresh()
-            day_cases, _ = state.cases_for_day(day)
-            payload = build_day(day, state.user_days, day_cases, state.ruleset)
+            try:
+                if body.get("start"):  # a cumulative range was picked on the dashboard
+                    payload = range_payload(state, date.fromisoformat(str(body["start"])), day)
+                else:
+                    day_cases, _ = state.cases_for_day(day)
+                    payload = build_day(day, state.user_days, day_cases, state.ruleset, state.coin_scale)
+            except ValueError as exc:
+                self._json(400, {"error": str(exc)})
+                return
             try:
                 answer = assistant.ask(str(body.get("question", "")), section, body.get("name", ""),
-                                       body.get("user", ""), payload, state.ruleset, body.get("history"))
+                                       body.get("user", ""), payload, state.ruleset, body.get("history"),
+                                       row_date=str(body.get("row_date") or ""))
             except RateLimited as exc:
                 self._json(429, {"error": str(exc)})
             except AssistantError as exc:
@@ -222,21 +307,44 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Serve the coin fraud dashboard.")
     p.add_argument("--input", type=Path, default=Path("data"), help="default: the data/ folder with every dataset (--format all)")
     p.add_argument("--format", choices=FORMATS, default="all", help="input format (see cfd/loaders.py); default all = every dataset in data/")
-    p.add_argument("--sample-pct", type=float, default=5, help="kakjuli/all formats: keep this %% of Kak Juli's 1M-row users (default 5)")
+    p.add_argument("--sample-pct", type=float, default=1, help="kakjuli/all formats: keep this %% of Kak Juli's 1M-row users (default 1, about the size of Tisa's days)")
+    p.add_argument("--coin-scale", type=int, default=DEFAULT_COIN_SCALE, help="DEMO ONLY: multiply displayed coin amounts so the dummy impact looks realistic (default %d; 1 = as measured)" % DEFAULT_COIN_SCALE)
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
-    p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--blackbox", choices=BLACKBOX_CHOICES, default="none",
-                   help="'dummy' = hand-written demo heuristics; 'llm' = OpenAI model, runs once per date "
+    p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 8000))
+    p.add_argument("--host", default="127.0.0.1",
+                   help="bind address; use 0.0.0.0 to serve other machines (then CFD_ACCESS_PASSWORD is required)")
+    p.add_argument("--blackbox", choices=(*BLACKBOX_CHOICES, "auto"), default="auto",
+                   help="default auto = the AI blackbox (llm) when OPENAI_API_KEY is set, otherwise none; "
+                        "'dummy' = hand-written demo heuristics; 'llm' = OpenAI model, runs once per date "
                         "on first view (calls the API, needs OPENAI_API_KEY)")
+    p.add_argument("--demo", action="store_true",
+                   help="everything on for the live demo: --allow-seatalk-send and --auto-seatalk "
+                        "(the day's summary is posted to the Seatalk group when a replay finishes)")
     p.add_argument("--allow-seatalk-send", action="store_true",
                    help="enable the dashboard's Send to Seatalk button (off by default; max 1 send/minute)")
+    p.add_argument("--auto-seatalk", action="store_true",
+                   help="also send the day's summary to Seatalk automatically when a replay finishes "
+                        "(needs --allow-seatalk-send; once per date per server run, max 1 send/minute)")
     p.add_argument("--no-assistant", action="store_true",
                    help="turn off the dashboard's AI helper chat (it is on when OPENAI_API_KEY is set)")
     args = p.parse_args(argv)
-    state = State(args.input, args.rules, args.blackbox, args.format, args.sample_pct)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state, args.allow_seatalk_send,
-                                                                  assistant=None if args.no_assistant else Assistant.from_env()))
-    print(f"Dashboard: http://127.0.0.1:{args.port}/  (Ctrl+C to stop)")
+    password = os.environ.get("CFD_ACCESS_PASSWORD") or None
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not password:
+        p.error("serving beyond this machine needs a password: set the CFD_ACCESS_PASSWORD environment variable")
+    if args.demo:
+        args.allow_seatalk_send = args.auto_seatalk = True
+    if args.blackbox == "auto":
+        args.blackbox = "llm" if seatalk.load_env().get("OPENAI_API_KEY") else "none"
+        print(f"Blackbox: {args.blackbox}" + ("" if args.blackbox == "llm" else " (set OPENAI_API_KEY in .env for the AI blackbox)"))
+    if args.auto_seatalk and not args.allow_seatalk_send:
+        p.error("--auto-seatalk needs --allow-seatalk-send")
+    state = State(args.input, args.rules, args.blackbox, args.format, args.sample_pct, args.coin_scale)
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(state, args.allow_seatalk_send,
+                                                                  assistant=None if args.no_assistant else Assistant.from_env(),
+                                                                  auto_send=args.auto_seatalk, password=password))
+    print(f"Seatalk: send button {'on' if args.allow_seatalk_send else 'off'}, auto-send {'on' if args.auto_seatalk else 'off'}")
+    print(f"Dashboard: http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{args.port}/  (Ctrl+C to stop)"
+          + ("  [password protected]" if password else ""))
     server.serve_forever()
 
 

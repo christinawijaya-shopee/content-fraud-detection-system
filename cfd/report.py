@@ -13,6 +13,11 @@ from datetime import date
 from .contract import AbnormalCase
 
 
+# DEMO ONLY: coin amounts are multiplied by this for display (dashboard, Seatalk) so the dummy data
+# shows a realistic-looking impact. Detection never sees it; the UI and the message say so.
+DEFAULT_COIN_SCALE = 50
+
+
 @dataclass(frozen=True)
 class DailySummary:
     grass_date: date

@@ -56,9 +56,10 @@ class KakJuliTest(unittest.TestCase):
 
     def test_viewing_rules(self):
         self.assertNotIn("1", self.cases)                   # normal, watched
-        self.assertIn("NO_REAL_VIEWING", self.cases["2"].rules_violated)
-        self.assertNotIn("NO_REAL_VIEWING", self.cases["3"].rules_violated)
-        self.assertIn("CYCLES_VS_VIEWING", self.cases["3"].rules_violated)
+        self.assertEqual(self.cases["2"].rules_violated, "CLAIM_VS_REAL_VIEWING")
+        self.assertIn("no real SD viewing", self.cases["2"].detail)
+        self.assertEqual(self.cases["3"].rules_violated, "CLAIM_VS_REAL_VIEWING")
+        self.assertIn("cycles with only", self.cases["3"].detail)
         self.assertNotIn("4", self.cases)                   # 3 claimed min, 4 viewed: fine
 
     def test_abnormal_coins_are_unwatched_share(self):
@@ -116,3 +117,53 @@ class CombinedTest(unittest.TestCase):
                     "id,user_id,grass_date,opt_type,state,amount,drama_reward_withdraw_amount\n")
             with self.assertRaises(DataError):
                 load_all(d, RULES)
+
+
+class UiCodeTest(unittest.TestCase):
+    def test_real_viewing_rule_is_shown_as_r2(self):
+        from cfd.api import RULE_LEGEND, _short_rules
+        from cfd.contract import AbnormalCase
+        self.assertEqual([r[0] for r in RULE_LEGEND], ["R1", "R2", "R3", "R4", "R5"])
+        mk = lambda codes: AbnormalCase(date(2026, 11, 15), "1", "whitebox", codes, 0, 0, 0, 0, "")
+        self.assertEqual(_short_rules([mk("CLAIM_VS_REAL_VIEWING")]), ["R2"])
+        self.assertEqual(_short_rules([mk("CLAIM_EXCEEDS_DURATION;CLAIM_VS_REAL_VIEWING")]), ["R2"])  # once
+
+
+class CoinScaleTest(unittest.TestCase):
+    def test_display_scale_multiplies_coin_columns_only(self):
+        from cfd.api import build_day
+        ud = [__import__("cfd.contract", fromlist=["UserDay"]).UserDay(
+            date(2026, 11, 15), "9", "ALL", 1, 3.0, 500, 200, 1, 0)]
+        case = whitebox.evaluate_all(ud, RULES)
+        base = build_day(date(2026, 11, 15), ud, case, RULES)
+        big = build_day(date(2026, 11, 15), ud, case, RULES, coin_scale=50)
+        self.assertEqual(big["kpis"]["abnormal_coins"], base["kpis"]["abnormal_coins"] * 50)
+        self.assertEqual(big["rows"][0]["coin"], 500 * 50)
+        self.assertEqual(big["rows"][0]["stay"], base["rows"][0]["stay"])      # minutes untouched
+        self.assertEqual(big["kpis"]["abnormal_users"], base["kpis"]["abnormal_users"])
+        self.assertEqual(big["coin_scale"], 50)
+
+    def test_seatalk_message_discloses_scale(self):
+        from cfd.alert import build_message
+        ud = [__import__("cfd.contract", fromlist=["UserDay"]).UserDay(
+            date(2026, 11, 15), "9", "ALL", 1, 3.0, 500, 0, 1, 0)]
+        cases = whitebox.evaluate_all(ud, RULES)
+        self.assertIn("demo scale x50", build_message(date(2026, 11, 15), cases, coin_scale=50))
+        self.assertNotIn("demo scale", build_message(date(2026, 11, 15), cases))
+
+
+class SampleFallbackTest(unittest.TestCase):
+    SAMPLE = Path("data/kak_juli_sample")
+
+    @unittest.skipUnless((SAMPLE / KAKJULI_FILES[0]).is_file(), "committed sample not present")
+    def test_all_falls_back_to_the_committed_sample_and_matches_the_full_export(self):
+        import shutil
+        from cfd.loaders import load_all, load_kakjuli
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(self.SAMPLE, Path(d) / "kak_juli_sample")
+            uds = load_all(d, RULES, sample_pct=1)
+        self.assertEqual(len(uds), 10109)
+        full = Path("data/kak_juli")
+        if (full / KAKJULI_FILES[0]).is_file():
+            self.assertEqual(sorted(u.user_id + str(u.grass_date) for u in uds),
+                             sorted(u.user_id + str(u.grass_date) for u in load_kakjuli(full, RULES, 1)))

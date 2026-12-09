@@ -4,9 +4,9 @@
 <style>
 :root{--bg:#FAF7FB;--sf:#fff;--bd:#EDE6EE;--t1:#2B2B3C;--t2:#7A7487;--pk:#D9668F;--pks:#FCE7EF;--pkm:#F4B8CC;--bl:#4F86C6;--bls:#E3EEFA;--ns:#F3F1F6}
 *{box-sizing:border-box;margin:0}
-html,body{background:var(--bg);font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:var(--t1);overflow-x:hidden}
+html,body{background:var(--bg);font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:var(--t1);overflow-x:clip}
 #wrap{width:100%}
-.top{background:var(--sf);border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:14px clamp(16px,3.3vw,48px);position:relative}
+.top{background:var(--sf);border-bottom:1px solid var(--bd);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:14px clamp(16px,3.3vw,48px);position:sticky;top:0;z-index:10}
 .left{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px}
 .div{width:1px;height:32px;background:var(--bd)}
 .ttl{font-weight:700;font-size:18px}.sub,.upd,.cap{font-size:12px;color:var(--t2)}
@@ -28,6 +28,16 @@ html,body{background:var(--bg);font-family:Inter,"Segoe UI",Roboto,Arial,sans-se
 .kpi.P{background:linear-gradient(180deg,#fff,var(--pks))}.kpi.B{background:linear-gradient(180deg,#fff,var(--bls))}
 .kh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--t2)}
 .dot{width:8px;height:8px;border-radius:50%}.kv{font-size:28px;font-weight:700;transition:color .3s}
+#loading{display:none;flex-direction:column;align-items:center;gap:10px;padding:28px 0 24px;color:var(--t2);font-size:13px}
+#loading.on{display:flex}
+#loading .road{position:relative;width:min(420px,80%);height:56px;overflow:hidden;border-bottom:3px solid var(--bd)}
+#loading .road::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:repeating-linear-gradient(90deg,var(--t2) 0 18px,transparent 18px 38px);opacity:.45;animation:dash .6s linear infinite}
+#loading svg{position:absolute;bottom:3px;left:0;width:84px;height:44px;animation:drive 2.6s ease-in-out infinite alternate}
+#loading .wheel{transform-box:fill-box;transform-origin:center;animation:spin .5s linear infinite}
+@keyframes drive{from{left:0}to{left:calc(100% - 84px)}}
+@keyframes dash{from{background-position:0 0}to{background-position:-38px 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#loading svg,#loading .road::after,#loading .wheel{animation:none}}
 .panel{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:16px}
 .ph b{font-size:16px;display:block;margin-bottom:2px}
 .badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:500;margin-right:4px}
@@ -56,17 +66,19 @@ tr.why .tag{display:inline-block;font-size:11px;font-weight:600;margin-right:6px
 
 #askBtn{position:fixed;right:20px;bottom:20px;z-index:20;box-shadow:0 8px 24px rgba(217,102,143,.35);display:none}
 body.chat-open #askBtn{display:none!important}
-#chat{position:fixed;top:0;right:0;bottom:0;width:380px;max-width:100%;background:var(--sf);border-left:1px solid var(--bd);display:none;flex-direction:column;z-index:30}
+#chat{position:fixed;right:20px;bottom:20px;width:380px;max-width:calc(100vw - 24px);height:min(560px,calc(100vh - 110px));background:var(--sf);border:1px solid var(--bd);border-radius:16px;box-shadow:0 16px 48px rgba(43,43,60,.22);display:none;flex-direction:column;z-index:30;transition:opacity .15s}
+body.picking #chat{opacity:.1;pointer-events:none}
 body.chat-open #chat{display:flex}
-@media(min-width:1100px){body.chat-open #wrap{margin-right:380px}}
-@media(max-width:1099px){#chat{top:auto;height:78vh;border-top:1px solid var(--bd);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(43,43,60,.15)}}
-.ch{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bd)}
+@media(max-width:480px){#chat{left:8px;right:8px;bottom:8px;width:auto;max-width:none}}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--bd);cursor:move;user-select:none}
 .ch b{flex:1;font-size:14px}
 .ch .btn{padding:5px 10px;font-size:12px}
 .ch .btn.on{background:var(--pks);color:var(--pk);border-color:var(--pkm)}
 .x{background:none;border:0;font-size:18px;color:var(--t2);cursor:pointer;padding:2px 6px}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55}
-.bub{padding:9px 12px;border-radius:12px;max-width:92%;white-space:pre-wrap;overflow-wrap:anywhere}
+.bub{padding:9px 12px;border-radius:12px;max-width:92%;overflow-wrap:anywhere}
+.bub.me{white-space:pre-wrap}.bub p{margin:0}.bub p+p,.bub p+ul,.bub ul+p{margin-top:8px}
+.bub .rec{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--pks);color:#6E2644}.bub .rech{font-weight:600;font-size:12px;margin-bottom:4px!important}.bub ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}.bub b{font-weight:600}
 .bub.ai{background:var(--ns)}.bub.me{background:var(--pks);color:#8C2F55;align-self:flex-end}
 .bub.bad{background:#FDECEC;color:#B3261E}.bub.wait{color:var(--t2)}
 #ctx{display:none;align-items:center;gap:8px;margin:0 14px 8px;padding:5px 10px;border-radius:8px;background:var(--bls);color:var(--bl);font-size:12px;width:fit-content;max-width:calc(100% - 28px)}
@@ -93,7 +105,7 @@ body.picking #pickBar{display:block}
  <div class="actions">
   <span class="live" id="live"><i></i><span id="liveTxt">Paused</span></span>
   <span class="upd" id="upd">Loading…</span>
-  <select class="sel" id="dateSel" aria-label="Data date"></select>
+  <span class="cap">From</span><select class="sel" id="dateSel" aria-label="Start date"></select><span class="cap">to</span><select class="sel" id="dateEnd" aria-label="End date"></select>
   <button class="btn s" id="seatalkBtn" style="display:none">Send to Seatalk</button>
   <button class="btn p" id="play"></button>
   <button class="btn s" id="tuneBtn"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 3h12M1 7h12M1 11h12"/><circle cx="9" cy="3" r="2" fill="#fff"/><circle cx="4" cy="7" r="2" fill="#fff"/><circle cx="8" cy="11" r="2" fill="#fff"/></svg>Settings</button>
@@ -102,7 +114,7 @@ body.picking #pickBar{display:block}
   <b style="font-size:14px">Settings</b>
   <label>Speed (one user at a time)<select id="speed"><option value="300">Fast: 0.3 s per user</option><option value="600" selected>Normal: 0.6 s per user</option><option value="1000">Slow: 1 s per user</option><option value="2000">Very slow: 2 s per user</option></select></label>
   <label>Show<select id="showSel"><option value="all" selected>All abnormal users</option><option value="rules">Rule-based only</option><option value="ml">Blackbox (ML) only</option></select></label>
-  <label>Rows shown<select id="rowsN"><option>6</option><option>8</option><option selected>12</option><option>25</option><option>50</option><option value="0">All</option></select></label>
+  <label>Rows shown<select id="rowsN"><option>6</option><option>8</option><option>12</option><option>25</option><option>50</option><option value="0" selected>All</option></select></label>
   <button class="btn s" id="reset" style="justify-content:center">Reset replay</button>
  </div>
 </div>
@@ -115,6 +127,7 @@ body.picking #pickBar{display:block}
    <div><b>Abnormal user detail</b><span class="cap" id="cap"></span></div>
   </div>
   <div id="legend" data-ask="legend" data-name="Rule legend" style="display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;color:var(--t2)"></div>
+  <div id="loading" role="status" aria-live="polite"><div class="road"><svg viewBox="0 0 84 44" aria-hidden="true"><rect x="6" y="18" width="72" height="16" rx="6" fill="#f5b800"/><path d="M20 18l8-12h26l10 12z" fill="#ffd23f"/><path d="M27 17l6-9h8v9zM44 17V8h8l7 9z" fill="#dff3ff"/><rect x="36" y="3" width="12" height="5" rx="1.5" fill="#e0334c"/><rect x="6" y="25" width="72" height="3" fill="#222" opacity=".25"/><g class="wheel"><circle cx="24" cy="35" r="7" fill="#222"/><circle cx="24" cy="35" r="3" fill="#bbb"/><path d="M24 29v12M18 35h12" stroke="#777" stroke-width="1.5"/></g><g class="wheel"><circle cx="62" cy="35" r="7" fill="#222"/><circle cx="62" cy="35" r="3" fill="#bbb"/><path d="M62 29v12M56 35h12" stroke="#777" stroke-width="1.5"/></g></svg></div><div id="loadTxt">Running the AI blackbox for this date. The first time for a date can take a minute or two…</div></div>
   <div data-ask="table" data-name="Abnormal user table" style="overflow-x:auto"><table id="tbl"></table></div>
   <div class="cap" id="foot"></div>
  </div>
@@ -139,29 +152,36 @@ let data=null, order=[], rev=0, timer=null, fresh=new Set(), open=new Set();
 
 async function get(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" -> HTTP "+r.status);return r.json()}
 function showMsg(text,good){const m=$("msg");m.textContent=text||"";m.classList.toggle("on",!!text);m.classList.toggle("good",!!good)}
-let blackboxMode="none";
+let blackboxMode="none", autoSeatalk=false;
 async function initSeatalk(){
-  try{const st=await get("/api/status");blackboxMode=st.blackbox||"none";$("seatalkBtn").style.display=st.seatalk_send_enabled?"":"none";$("askBtn").style.display=st.assistant_enabled?"flex":"none"}catch(e){}
+  try{const st=await get("/api/status");blackboxMode=st.blackbox||"none";autoSeatalk=!!st.auto_seatalk;$("seatalkBtn").style.display=st.seatalk_send_enabled?"":"none";$("askBtn").style.display=st.assistant_enabled?"flex":"none"}catch(e){}
 }
 function showErr(msg){const e=$("err");e.textContent=msg||"";e.classList.toggle("on",!!msg)}
 function clock(){$("upd").textContent="Last updated: "+new Date().toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:"Asia/Jakarta"})+" WIB"}
 
+const isRange=()=>!!(data&&data.range);
+const fdate=s=>new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+const dshort=s=>new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short"});
+const rk=o=>o.date?o.date+"|"+o.user:o.user;
+function rangeUrl(){const a=$("dateSel").value,b=$("dateEnd").value;
+  return a===b?"/api/day?date="+encodeURIComponent(a):"/api/range?start="+encodeURIComponent(a)+"&end="+encodeURIComponent(b)}
 async function loadDates(){
   const dates=await get("/api/dates"), sel=$("dateSel");
   sel.innerHTML=dates.map(d=>`<option value="${d}">${d}</option>`).join("");
-  sel.value=dates[dates.length-1];
+  sel.value=dates[dates.length-1];$("dateEnd").innerHTML=sel.innerHTML;$("dateEnd").value=sel.value;
 }
 // Load the selected day. The dummy day is replayed in input-file order (seq) to simulate a live feed.
 async function loadDay(){
-  if(blackboxMode==="llm")showMsg("Running the AI blackbox for this date. The first time can take up to a minute…",true);
-  try{data=await get("/api/day?date="+encodeURIComponent($("dateSel").value))}finally{if(blackboxMode==="llm")showMsg("")}
+  const wait=blackboxMode==="llm";
+  if(wait){data=null;$("tbl").innerHTML="";$("foot").textContent="";$("kpis").innerHTML="";$("cap").textContent="";$("loading").classList.add("on")}
+  try{data=await get(rangeUrl())}finally{$("loading").classList.remove("on")}
   order=[...data.rows].sort((a,b)=>a.seq-b.seq);
   rev=order.length; fresh=new Set(); open=new Set();
   showErr(data.data_error?"Latest data file could not be loaded, showing the last valid data. "+data.data_error:(data.blackbox_error?"AI blackbox unavailable, showing rule-based results only. "+data.blackbox_error:""));
   clock();
 }
 async function init(){
-  try{await loadDates();if(!$("dateSel").value){showErr("No data found in the input file.");return}await loadDay();render()}
+  try{await loadDates();if(!$("dateSel").value){showErr("No data found in the input file.");return}await loadDay();render();setPlay(true)}   // auto-play once the day (and the AI blackbox) is ready
   catch(e){showErr("Could not load data: "+e.message)}
 }
 // KPIs follow the replay: with everything revealed they equal the server totals.
@@ -169,12 +189,12 @@ function kpiNow(){
   const n=order.length, k=data.kpis;
   if(rev>=n)return k;
   const shown=order.slice(0,rev);
-  return {active_earners:Math.round(k.active_earners*rev/n),abnormal_users:rev,
+  return {active_earners:Math.round(k.active_earners*rev/n),abnormal_users:isRange()?new Set(shown.map(o=>o.user)).size:rev,
     abnormal_coins:shown.reduce((s,o)=>s+o.excess,0),abnormal_coins_withdrawn:shown.reduce((s,o)=>s+o.withdrawn_abnormal,0)};
 }
 function rowHtml(o){
-  const isOpen=open.has(o.user);
-  const main=`<tr data-u="${esc(o.user)}" data-ask="row" data-user="${esc(o.user)}" data-name="User ${esc(o.user)}" class="${timer&&fresh.has(o.user)?'new':''}"><td><span class="chev">${isOpen?"▾":"▸"}</span>${esc(o.user)}</td><td class="r">${fd(o.stay)}</td><td class="r">${fd(o.required_stay)}</td><td class="r">${fm(o.coin)}</td><td class="r">${fm(o.max_allowed)}</td><td class="r">${fm(o.excess)}</td><td class="r">${o.withdraw}</td><td>${o.rules.map(c=>`<span class="badge ${c==="ML"?"B_":"P_"}">${esc(c)}</span>`).join("")}</td></tr>`;
+  const k=rk(o), isOpen=open.has(k);
+  const main=`<tr data-u="${esc(k)}" data-ask="row" data-user="${esc(o.user)}" data-date="${esc(o.date||"")}" data-name="User ${esc(o.user)}" class="${timer&&fresh.has(k)?'new':''}"><td><span class="chev">${isOpen?"▾":"▸"}</span>${esc(o.user)}${o.date?` <span class="cap">${dshort(o.date)}</span>`:""}</td><td class="r">${fd(o.stay)}</td><td class="r">${fd(o.required_stay)}</td><td class="r">${fm(o.coin)}</td><td class="r">${fm(o.max_allowed)}</td><td class="r">${fm(o.excess)}</td><td class="r">${o.withdraw}</td><td>${o.rules.map(c=>`<span class="badge ${c==="ML"?"B_":"P_"}">${esc(c)}</span>`).join("")}</td></tr>`;
   if(!isOpen)return main;
   const items=(o.why&&o.why.length?o.why:[{kind:"rule",text:"No detail available"}])
     .map(w=>`<li><span class="tag" style="color:${w.kind==="ml"?"var(--bl)":"var(--pk)"}">${w.kind==="ml"?"Blackbox":"Rule"}</span>${esc(w.text)}</li>`).join("");
@@ -185,34 +205,43 @@ function render(){
   const k=kpiNow(), n=order.length;
   const pct=k.active_earners?(k.abnormal_users/k.active_earners*100).toFixed(2).replace(".",","):"0,00";
   const wdPct=k.abnormal_coins?Math.round(k.abnormal_coins_withdrawn/k.abnormal_coins*100):0;
-  const KP=[["Active earners",fm(k.active_earners),"Users who claimed coins","N"],
-    ["Total abnormal users",fm(k.abnormal_users),pct+"% of active earners","P"],
-    ["Abnormal coins",rp(k.abnormal_coins),"Excess over max allowed","P"],
+  const KP=[["Active earners",fm(k.active_earners),isRange()?"Unique users who claimed coins":"Users who claimed coins","N"],
+    ["Total abnormal users",fm(k.abnormal_users),pct+"% of active earners"+(isRange()?" · unique users":""),"P"],
+    ["Abnormal coins",rp(k.abnormal_coins),isRange()?"Excess over max allowed, summed over days":"Excess over max allowed","P"],
     ["Withdrawn by abnormal user",rp(k.abnormal_coins_withdrawn),wdPct+"% already withdrawn","B"]];
   const KC={N:["var(--t2)","var(--t1)"],P:["var(--pk)","var(--pk)"],B:["var(--bl)","var(--bl)"]};
   $("kpis").innerHTML=KP.map(([t,v,c,tn])=>`<div class="kpi ${tn}" data-ask="kpi" data-name="${t}"><div class="kh"><span class="dot" style="background:${KC[tn][0]}"></span>${t}</div><div class="kv" style="color:${KC[tn][1]}">${v}</div><div class="cap">${c}</div></div>`).join("");
-  $("cap").textContent="Data: "+new Date(data.date+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+  $("cap").textContent="Data: "+(data.range?fdate(data.range.start)+" to "+fdate(data.range.end)+" ("+data.range.days+" days, cumulative)":fdate(data.date))+(data.coin_scale>1?" · demo scale ×"+data.coin_scale+" (dummy data)":"");
   $("legend").innerHTML=data.legend.map(l=>`<span><span class="badge ${l.short==="ML"?"B_":"P_"}">${esc(l.short)}</span>${esc(l.label)}</span>`).join("");
 
   const revealed=order.slice(0,rev);
   const list=timer?[...revealed].reverse()   // live: newest first
     :[...revealed].sort((a,b)=>b.excess-a.excess||b.withdraw-a.withdraw||a.user.localeCompare(b.user));
   const f=$("showSel").value, filtered=f==="ml"?list.filter(o=>o.rules.includes("ML")):f==="rules"?list.filter(o=>o.rules.some(c=>c!=="ML")):list;
-  const N=+$("rowsN").value, show=N?filtered.slice(0,N):filtered;
-  $("tbl").innerHTML="<tr>"+COLS.map(([l,r])=>`<th class="${r?'r':''}">${l}</th>`).join("")+"</tr>"+
+  const unit=isRange()?"user-days":"users", N=+$("rowsN").value, show=N?filtered.slice(0,N):filtered;
+  $("tbl").innerHTML="<tr>"+COLS.map(([l,r])=>`<th class="${r?'r':''}">${isRange()&&l==="User ID"?"User ID · date":l}</th>`).join("")+"</tr>"+
     (show.length?show.map(rowHtml).join("")
       :`<tr><td colspan="8" class="empty">No abnormal users ${n?"yet":"on this date"}.</td></tr>`);
   setTimeout(()=>document.querySelectorAll("tr.new").forEach(e=>e.classList.remove("new")),700);
   $("foot").textContent=timer
-    ?`Showing ${show.length} latest of ${fm(rev)} abnormal users · newest first`
-    :`Showing ${show.length} of ${fm(rev)} abnormal users · sorted by excess coin, then withdraw count`+(rev<n?` · replay paused at ${fm(rev)} of ${fm(n)}`:"");
+    ?`Showing ${show.length} latest of ${fm(rev)} abnormal ${unit} · newest first`
+    :`Showing ${show.length} of ${fm(rev)} abnormal ${unit} · sorted by excess coin, then withdraw count`+(rev<n?` · replay paused at ${fm(rev)} of ${fm(n)}`:"");
+}
+// Replay finished: raise the day's summary in Seatalk (server only allows it with --auto-seatalk)
+async function autoSend(){
+  if(!autoSeatalk||!data||data.range)return;
+  try{
+    const r=await fetch("/api/seatalk/send?date="+encodeURIComponent(data.date),{method:"POST",headers:{"X-CFD-Confirm":"1","X-CFD-Auto":"1"}});
+    const j=await r.json().catch(()=>({}));
+    showMsg(r.ok?(j.sent?"Replay finished: daily summary sent to Seatalk.":"Daily summary was already sent for this date."):(j.error||"Auto-send failed."),r.ok);
+  }catch(e){showMsg("Auto-send failed: "+e.message,false)}
 }
 function tick(){
   const n=order.length;
   const from=rev; rev=Math.min(n,rev+1);   // one abnormal user per tick
-  fresh=new Set(order.slice(from,rev).map(o=>o.user));
+  fresh=new Set(order.slice(from,rev).map(rk));
   clock();
-  if(rev>=n){setPlay(false);fresh=new Set();return}   // replay finished: stop and show the full day
+  if(rev>=n){setPlay(false);fresh=new Set();autoSend();return}   // replay finished: stop and show the full day
   render();
 }
 const PLAY='<svg viewBox="0 0 14 14"><path d="M2 1L13 7L2 13Z" fill="#fff"/></svg>Play', PAUSE='<svg viewBox="0 0 14 14"><rect x="2.5" y="1.5" width="3" height="11" rx="1" fill="#fff"/><rect x="8.5" y="1.5" width="3" height="11" rx="1" fill="#fff"/></svg>Pause';
@@ -231,11 +260,13 @@ $("tuneBtn").onclick=()=>$("tune").classList.toggle("on");
 $("speed").onchange=()=>{if(timer)setPlay(true)};
 $("rowsN").onchange=render;
 $("reset").onclick=()=>{setPlay(false);rev=order.length;fresh=new Set();render()};
-$("dateSel").onchange=async()=>{
+$("dateSel").onchange=$("dateEnd").onchange=async(e)=>{
+  if(e&&e.target===$("dateSel")&&$("dateSel").value>$("dateEnd").value)$("dateEnd").value=$("dateSel").value;
+  if(e&&e.target===$("dateEnd")&&$("dateEnd").value<$("dateSel").value)$("dateSel").value=$("dateEnd").value;
   setPlay(false);
-  try{await loadDay();render()}catch(e){showErr("Could not load data: "+e.message)}
+  try{await loadDay();render();if(!data.range)setPlay(true)}catch(e){showErr("Could not load data: "+e.message)}
 };
-$("seatalkBtn").onclick=async()=>{
+$("seatalkBtn").onclick=async()=>{ if(data&&data.range){showMsg("Seatalk summaries are per day. Pick a single date to send.",false);return}
   if(!data)return;
   if(!confirm(`Send the ${data.date} fraud summary (${data.rows.length} abnormal users) to the Seatalk group?`))return;
   try{
@@ -256,6 +287,24 @@ const SUG={row:["Why was this user flagged?","How is the abnormal coin amount wo
   kpi:["What does this number mean?","How is it calculated?"],table:["What do the rule codes mean?","Which users look worst?"],
   legend:["Explain each rule in plain words"],none:["What am I looking at?","Summarize this day","What does ML mean?"]};
 function bubble(text,cls){const d=document.createElement("div");d.className="bub "+cls;d.textContent=text;$("msgs").appendChild(d);d.scrollIntoView({block:"nearest"});return d}
+function inline(el,text){
+  text.split(/\*\*(.+?)\*\*/g).forEach((part,i)=>{if(!part)return;if(i%2){const b=document.createElement("b");b.textContent=part;el.appendChild(b)}else el.appendChild(document.createTextNode(part))});
+}
+function renderAnswer(el,text){
+  el.textContent="";let ul=null,box=el;
+  text.replace(/\r/g,"").split("\n").forEach(raw=>{
+    const line=raw.trim();if(!line){ul=null;return}
+    if(/^recommended action:?/i.test(line)){
+      box=document.createElement("div");box.className="rec";el.appendChild(box);ul=null;
+      const h=document.createElement("p");h.className="rech";h.textContent="Recommended action";box.appendChild(h);
+      const rest=line.replace(/^recommended action:?\s*/i,"");if(!rest)return;
+      const p=document.createElement("p");inline(p,rest);box.appendChild(p);return;
+    }
+    const m=line.match(/^(?:[-*•])\s+(.*)$/);
+    if(m){if(!ul){ul=document.createElement("ul");box.appendChild(ul)}const li=document.createElement("li");inline(li,m[1]);ul.appendChild(li)}
+    else{ul=null;const p=document.createElement("p");inline(p,line);box.appendChild(p)}
+  });
+}
 function chatUi(){
   $("ctx").classList.toggle("on",!!chat.sel);
   if(chat.sel)$("ctxTxt").textContent="About: "+chat.sel.name;
@@ -270,7 +319,7 @@ function openChat(on){
 function setPick(on){chat.pick=on;document.body.classList.toggle("picking",on);$("pickBtn").classList.toggle("on",on);$("pickBtn").textContent=on?"Cancel pick":"Pick section"}
 function selectSection(el){
   const section=el.dataset.ask;
-  chat.sel={section,name:el.dataset.name||section,user:el.dataset.user||""};
+  chat.sel={section,name:(el.dataset.name||section)+(el.dataset.date?" ("+el.dataset.date+")":""),user:el.dataset.user||"",date:el.dataset.date||""};
   chatUi();$("q").focus();
 }
 async function askAi(question){
@@ -281,14 +330,29 @@ async function askAi(question){
   const wait=bubble("Thinking…","ai wait");
   try{
     const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json","X-CFD-Confirm":"1"},
-      body:JSON.stringify({date:data.date,question,section:chat.sel?chat.sel.section:"",name:chat.sel?chat.sel.name:"",user:chat.sel?chat.sel.user:"",history:chat.hist.slice(-6)})});
+      body:JSON.stringify({date:data.date,start:data.range?data.range.start:"",row_date:chat.sel?chat.sel.date:"",question,section:chat.sel?chat.sel.section:"",name:chat.sel?chat.sel.name:"",user:chat.sel?chat.sel.user:"",history:chat.hist.slice(-6)})});
     const j=await r.json();
     if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
-    wait.className="bub ai";wait.textContent=j.answer;
+    wait.className="bub ai";renderAnswer(wait,j.answer);
     chat.hist.push({role:"user",content:question},{role:"assistant",content:j.answer});
   }catch(e){wait.className="bub bad";wait.textContent=e.message||"Could not get an answer."}
   chat.busy=false;wait.scrollIntoView({block:"nearest"});
 }
+(function(){
+  const box=$("chat");let dx=0,dy=0,drag=false;
+  $("chat").querySelector(".ch").addEventListener("pointerdown",e=>{
+    if(e.target.closest("button"))return;
+    const r=box.getBoundingClientRect();dx=e.clientX-r.left;dy=e.clientY-r.top;drag=true;
+    box.style.left=r.left+"px";box.style.top=r.top+"px";box.style.right="auto";box.style.bottom="auto";
+    e.currentTarget.setPointerCapture(e.pointerId);
+  });
+  $("chat").querySelector(".ch").addEventListener("pointermove",e=>{
+    if(!drag)return;
+    box.style.left=Math.max(0,Math.min(innerWidth-box.offsetWidth,e.clientX-dx))+"px";
+    box.style.top=Math.max(0,Math.min(innerHeight-60,e.clientY-dy))+"px";
+  });
+  $("chat").querySelector(".ch").addEventListener("pointerup",()=>{drag=false});
+})();
 $("askBtn").onclick=()=>openChat(true);
 $("chatX").onclick=()=>openChat(false);
 $("pickBtn").onclick=()=>setPick(!chat.pick);
