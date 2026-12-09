@@ -1,0 +1,5 @@
+segment,cycle_no,min_duration_min,max_coin,effective_from,effective_to
+ALL,1,5,400,2026-01-01,
+ALL,2,15,50000,2026-01-01,
+ALL,3,45,75000,2026-01-01,
+ALL,4,100,100000,2026-01-01,

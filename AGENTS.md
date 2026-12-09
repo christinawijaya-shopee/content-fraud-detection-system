@@ -1,0 +1,150 @@
+# AGENTS.md
+
+Shared context for anyone (human or AI session) working in this repo. Read it before changing code. Keep it current: when you add an entry point, schema or decision, update this file in the same change.
+
+## What this is
+
+**Coin Fraud Alert** ("TAXI in CFD") for the Shopee ID BI Hackathon. It detects abnormal coin claims in Watch & Earn, per user per day, and shows them on a dashboard and in a Seatalk message.
+
+Why it matters (from the team whiteboard): P0 is direct loss, for example a coin case that lost about 6M. P1 is later loss through programs (superstar and creator programs). Whitebox catches known abuse, blackbox catches patterns nobody wrote a rule for.
+
+**The hackathon runs on dummy data.** There is no real data connection. The dashboard replays dummy days as if they were live. Do not describe any number here as a real fraud result.
+
+## Team and ownership
+
+| Part | Owner |
+| --- | --- |
+| Whitebox data and logic | Tisa |
+| Blackbox model | Kak Juli |
+| UI design | Viana |
+| Integration and website | the repo owner (Christina) |
+
+Real dummy CSV and its column names will be provided by the team later. When it arrives, adjust `cfd/contract.py` (see "Input contract").
+
+## How to run
+
+Python 3 standard library only. Nothing to install. (pytest is not installed; tests use `unittest`.)
+
+```powershell
+python scripts/make_dummy_data.py data/dummy_user_days.csv      # regenerate dummy input (seeded, deterministic)
+python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out [--blackbox dummy]
+python -m cfd.server   --input data/dummy_user_days.csv --port 8000 [--blackbox dummy]
+python -m unittest discover -s tests -t .                       # all tests (22 at the time of writing)
+```
+
+- Dashboard: http://127.0.0.1:8000/ . The server binds to localhost only.
+- The server does not hot-reload Python code: restart it after changing `cfd/`. It does re-read the CSV and `config/cycle_rules.csv` when they change, and keeps serving the last valid data if a reload fails (error shown as a banner).
+- `out/` is git-ignored output (`abnormal_cases.csv`, `seatalk_dry_run.txt`).
+
+## Architecture
+
+```
+user-day CSV ──► whitebox (rules from config/cycle_rules.csv) ─┐
+                                                               ├─► AbnormalCase rows ─► api.build_day ─► web/index.html
+user-day CSV ──► blackbox (interface; dummy for now) ──────────┘                      └► report.format_seatalk (dry-run text)
+```
+
+| Path | Role |
+| --- | --- |
+| `config/cycle_rules.csv` | Cycle rule table (data, not code). Edit this to change rules. |
+| `cfd/config.py` | Loads and validates the rule table; effective dates; segment fallback. |
+| `cfd/contract.py` | Shared input/output shapes: `UserDay`, `AbnormalCase`, CSV load/write. |
+| `cfd/whitebox.py` | The deterministic rules (`allowances`, `evaluate`, `evaluate_all`). |
+| `cfd/blackbox.py` | `BlackboxDetector` interface, `NullBlackbox`, `DummyBlackbox` (demo only), `make_detector`. |
+| `cfd/report.py` | Daily summary and Seatalk message text. Nothing is sent. |
+| `cfd/api.py` | Builds the dashboard payload for one day (KPIs, rows, why-flagged). |
+| `cfd/server.py` | Local HTTP server: `/`, `/api/dates`, `/api/day?date=`, `/api/status`. |
+| `cfd/pipeline.py` | Batch run writing `out/` files. |
+| `web/index.html` | Dashboard (Viana's design, single file, no build step). |
+| `scripts/make_dummy_data.py` | Seeded dummy data with planted fraud. |
+| `tests/` | `unittest` tests for rules, config, API, dummy blackbox. |
+| `assets/` | Logo files added by the team. Not used by the code yet. |
+
+## The rules (whitebox)
+
+Cycle table (default segment `ALL`):
+
+| Cycle | Min watch (min, cumulative) | Max coins for that cycle |
+| --- | --- | --- |
+| 1 | 5 | 400 |
+| 2 | 15 | 50,000 |
+| 3 | 45 | 75,000 |
+| 4 | 100 | 100,000 |
+
+Both the minutes and the coins are **cumulative**: reaching cycle 3 needs 45 total minutes and allows 400 + 50,000 + 75,000 = 125,400 coins in total. Duration is inclusive: exactly 5 minutes qualifies for cycle 1.
+
+Definitions per user per day:
+- `allowed_by_cycle` = cumulative coins of cycles 1..`max_cycle` reached.
+- `allowed_by_duration` = cumulative coins of every cycle whose minimum watch time is met.
+- A user-day is abnormal if any rule fires. Codes in code, short codes in the UI:
+
+| UI | Code | Fires when |
+| --- | --- | --- |
+| R1 | `CLAIM_EXCEEDS_CYCLE` | coins claimed > `allowed_by_cycle` |
+| R2 | `CLAIM_EXCEEDS_DURATION` | coins claimed > `allowed_by_duration` |
+| R3 | `WITHDRAW_COUNT_GT_1` | more than 1 withdrawal that day (0 is fine) |
+| R4 | `CYCLE_EXCEEDS_DEFINED` | cycle reached is not in the table (e.g. cycle 5) |
+| R5 | `CYCLE_DURATION_MISMATCH` | cycle reached is higher than the watch time unlocks (e.g. cycle 5 after 1 minute, which has happened in a real fraud case) |
+| ML | model name | flagged by the blackbox |
+
+R4 and R5 were added by us beyond the three rules on the whiteboard, to cover the cycle-5-after-1-minute case. Confirm with Tisa if they should stay.
+
+Config behaviour: rows have `effective_from` / `effective_to` (inclusive) so past days replay under the rules that applied then; a `segment` column allows per-segment rules and `ALL` is the fallback; an invalid table (cycle gaps, non-increasing minutes, overlaps) is rejected, and a missing rule raises an error instead of guessing a value.
+
+## Input contract (assumption until the real CSV arrives)
+
+One row per user per day (`UserDay`): `grass_date, user_id, segment, max_cycle, watch_duration_min, coins_claimed, coins_withdrawn, withdraw_count, scroll_depth`. Negative values and missing columns are rejected.
+
+Output, one row per abnormal user-day (`AbnormalCase`): `grass_date, user_id, source (whitebox|blackbox), rules_violated, coins_claimed, allowed_by_cycle, allowed_by_duration, abnormal_coins, detail, reasons`.
+
+Definitions that matter:
+- `abnormal_coins` = coins claimed above the lower of the two allowances. A withdrawal-only violation therefore shows 0.
+- A user flagged by both whitebox and blackbox counts once; for coins we take the larger value (no double counting).
+- Dashboard KPIs: *Active earners* = users with coins claimed > 0. *Withdrawn by abnormal user* = per user, the smaller of coins withdrawn and the excess (so it never exceeds 100%).
+- Coins are shown as Rp at 1 coin = Rp 1, as in Viana's design. This is an assumption, not confirmed.
+
+## Blackbox
+
+Owner: Kak Juli. Plug in any class with `detect(user_days) -> list[AbnormalCase]` (see `cfd/blackbox.py`), return `source="blackbox"` and set `rules_violated` to the model name or version.
+
+**Explainability is a requirement.** Fill `AbnormalCase.reasons` with a JSON list of `{feature, value, typical, text}`. The dashboard shows each `text` under "Why flagged" when a row is clicked, so nothing else needs to change. SHAP-style top features work well for tree models.
+
+Candidate features: coins claimed, coins withdrawn, max cycle, scroll depth, watch duration. Whiteboard note: 1 scroll is at most about 2 minutes of watching, so scroll depth vs watch time is a useful signal.
+
+`--blackbox dummy` uses `DummyBlackbox`, two hand-written heuristics (long watch with almost no scrolling; claiming exactly a cycle's cap right after its minimum watch time). **It is not a model.** Never present its output as ML results. The default is `--blackbox none`.
+
+## Dashboard behaviour
+
+- Layout is fluid (works in split screen); the table scrolls sideways in its own box on narrow widths.
+- **Play** replays the selected date's abnormal users in input-file order to simulate a live feed; KPIs follow the replay; newest rows are highlighted on top; it stops when the day is complete. **Settings** has refresh interval, replay speed (1, 2 or 4 users per tick), a Show filter (all, rule-based only, blackbox only) and rows shown. **Reset replay** shows the full day.
+- Click a row to expand **Why flagged**.
+- The date picker lists the dates in the data.
+- The dummy data has no per-user timestamp, so replay order is just file order.
+
+## Dummy data
+
+`scripts/make_dummy_data.py` (seed 42): 3 days (2026-12-07 to 2026-12-09), 500 normal users a day, plus planted users: 4 fixed whitebox cases (`F00001`-`F00004`), 26 random whitebox cases (`F00005`-`F00030`), and 8 blackbox-only cases (`M00001`-`M00008`). Expected result with `--blackbox dummy`: 38 abnormal users a day (30 whitebox, 8 ML) and no false positives on normal users. If you change the generator, regenerate and rerun the tests.
+
+## Conventions
+
+- Python standard library only unless there is a strong reason; if you add a dependency, record it here and in the README.
+- Keep scoring logic deterministic and independent of the blackbox. The blackbox may add flags; it never changes whitebox results.
+- Validate inputs and config; do not silently invent values. A bad new data file must not break the running dashboard.
+- Never send real Seatalk messages. The current sink is a text file. Sending needs an explicit decision from the team.
+- Add or update a test for any rule, config or API change, and run the full suite before saying something works. State clearly what you did not verify.
+- Do not edit `data/dummy_user_days.csv` by hand; regenerate it.
+- Do not commit `out/` or `__pycache__/` (already git-ignored).
+- The page is a single self-contained `web/index.html`. Keep Viana's visual design (colors, cards, table) unless she or Christina asks for a change.
+
+## Status and open questions
+
+Done: whitebox rules and config table, shared contract, dummy data, batch pipeline, local server and API, dashboard with replay, Settings, why-flagged, ML filter, dummy blackbox, tests.
+
+Not done / open:
+- Real dummy CSV and its column names (team will provide).
+- The real blackbox model and its reasons.
+- Should ML-only users count any coins as "abnormal"? Today they show 0 because their claims are within the allowed amount.
+- Confirm R4 and R5 with Tisa; confirm 1 coin = Rp 1.
+- Seatalk sending (message text exists, nothing is sent).
+- Optional: an interface to edit the cycle rules (today: edit the CSV).
+- The repo is not committed beyond the initial commit; coordinate with the team before pushing.
