@@ -46,6 +46,7 @@ select.sel{font:500 13px Inter,"Segoe UI",sans-serif;padding:8px 10px;border:1px
 .empty{padding:28px;text-align:center;color:var(--t2);font-size:13px}
 .err{background:#FDECEC;color:#B3261E;border:1px solid #F4C7C3;border-radius:10px;padding:10px 14px;font-size:13px;display:none}
 .err.on{display:block}
+.err.good{background:#E8F5EC;color:#1B6B3A;border-color:#BFE3CC}
 @media(max-width:720px){.div{display:none}.kv{font-size:24px}.actions{width:100%}.ph{flex-direction:column}}
 tr[data-u]{cursor:pointer}tr[data-u]:hover td{background:#FDF6F9}
 .chev{display:inline-block;width:14px;color:var(--t2);font-size:11px}
@@ -64,6 +65,7 @@ tr.why .tag{display:inline-block;font-size:11px;font-weight:600;margin-right:6px
   <span class="live" id="live"><i></i><span id="liveTxt">Paused</span></span>
   <span class="upd" id="upd">Loading…</span>
   <select class="sel" id="dateSel" aria-label="Data date"></select>
+  <button class="btn s" id="seatalkBtn" style="display:none">Send to Seatalk</button>
   <button class="btn p" id="play"></button>
   <button class="btn s" id="tuneBtn"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 3h12M1 7h12M1 11h12"/><circle cx="9" cy="3" r="2" fill="#fff"/><circle cx="4" cy="7" r="2" fill="#fff"/><circle cx="8" cy="11" r="2" fill="#fff"/></svg>Settings</button>
  </div>
@@ -77,6 +79,7 @@ tr.why .tag{display:inline-block;font-size:11px;font-weight:600;margin-right:6px
 </div>
 <div class="content">
  <div class="err" id="err"></div>
+ <div class="err" id="msg"></div>
  <div class="kpis" id="kpis"></div>
  <div class="panel">
   <div class="ph">
@@ -97,6 +100,10 @@ const COLS=[["User ID"],["Staytime (min)",1],["Required staytime (min)",1],["Coi
 let data=null, order=[], rev=0, timer=null, fresh=new Set(), open=new Set();
 
 async function get(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" -> HTTP "+r.status);return r.json()}
+function showMsg(text,good){const m=$("msg");m.textContent=text||"";m.classList.toggle("on",!!text);m.classList.toggle("good",!!good)}
+async function initSeatalk(){
+  try{const st=await get("/api/status");$("seatalkBtn").style.display=st.seatalk_send_enabled?"":"none"}catch(e){}
+}
 function showErr(msg){const e=$("err");e.textContent=msg||"";e.classList.toggle("on",!!msg)}
 function clock(){$("upd").textContent="Last updated: "+new Date().toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:"Asia/Jakarta"})+" WIB"}
 
@@ -188,11 +195,21 @@ $("dateSel").onchange=async()=>{
   setPlay(false);
   try{await loadDay();render()}catch(e){showErr("Could not load data: "+e.message)}
 };
+$("seatalkBtn").onclick=async()=>{
+  if(!data)return;
+  if(!confirm(`Send the ${data.date} fraud summary (${data.rows.length} abnormal users) to the Seatalk group?`))return;
+  try{
+    const r=await fetch("/api/seatalk/send?date="+encodeURIComponent(data.date),{method:"POST",headers:{"X-CFD-Confirm":"1"}});
+    const j=await r.json();
+    showMsg(r.ok?"Sent to Seatalk.":(j.error||"Send failed."),r.ok);
+  }catch(e){showMsg("Send failed: "+e.message,false)}
+};
 $("showSel").onchange=render;
 $("tbl").onclick=e=>{
   const tr=e.target.closest("tr[data-u]");if(!tr)return;
   const u=tr.dataset.u;open.has(u)?open.delete(u):open.add(u);render();
 };
 $("play").innerHTML=PLAY;
+initSeatalk();
 init();
 </script></body></html>

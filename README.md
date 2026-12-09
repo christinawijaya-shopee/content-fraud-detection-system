@@ -15,6 +15,12 @@ python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out
 python -m unittest discover -s tests -t .
 ```
 
+Tisa's dummy tables (30 days) run with `--format tisa` and a directory:
+
+```powershell
+python -m cfd.server --input data/tisa_dummy --format tisa --port 8000
+```
+
 Python 3 standard library only; no installs needed.
 
 ## Dashboard

@@ -12,16 +12,18 @@ from __future__ import annotations
 import argparse
 import json
 import threading
+import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import whitebox
+from . import seatalk, whitebox
+from .alert import build_message, label_from_env
 from .api import available_dates, build_day
 from .blackbox import make_detector
 from .config import load_cycle_rules
-from .contract import load_user_days
+from .loaders import FORMATS, load_input, source_paths
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -29,8 +31,8 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 class State:
     """Holds the latest valid data; reloads when source files change."""
 
-    def __init__(self, input_csv: Path, rules_csv: Path, blackbox: str = "none"):
-        self.input_csv, self.rules_csv, self.blackbox = input_csv, rules_csv, blackbox
+    def __init__(self, input_path: Path, rules_csv: Path, blackbox: str = "none", fmt: str = "csv"):
+        self.input_path, self.rules_csv, self.blackbox, self.fmt = input_path, rules_csv, blackbox, fmt
         self._lock = threading.Lock()
         self._stamp = None
         self.user_days, self.ruleset, self.cases = [], None, []
@@ -41,12 +43,16 @@ class State:
 
     def refresh(self) -> None:
         with self._lock:
-            stamp = (self.input_csv.stat().st_mtime_ns, self.rules_csv.stat().st_mtime_ns)
+            try:
+                stamp = tuple(p.stat().st_mtime_ns for p in [*source_paths(self.input_path, self.fmt), self.rules_csv])
+            except OSError as exc:
+                self.error = f"{type(exc).__name__}: {exc}"
+                return
             if stamp == self._stamp:
                 return
             try:
                 ruleset = load_cycle_rules(self.rules_csv)
-                user_days = load_user_days(self.input_csv)
+                user_days = load_input(self.input_path, self.fmt)
                 detector = make_detector(self.blackbox, ruleset)
                 cases = whitebox.evaluate_all(user_days, ruleset) + detector.detect(user_days)
             except Exception as exc:  # keep serving the previous valid data
@@ -57,7 +63,14 @@ class State:
             self.error, self._stamp = None, stamp
 
 
-def make_handler(state: State):
+SEND_COOLDOWN_S = 60  # at most one Seatalk send per minute from the dashboard
+
+
+def make_handler(state: State, send_enabled: bool = False, sender=None):
+    sender = sender or seatalk.send_text
+    send_lock = threading.Lock()
+    last_sent = [None]  # monotonic time of the last successful send
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str) -> None:
             self.send_response(code)
@@ -80,7 +93,7 @@ def make_handler(state: State):
                 return
             state.refresh()
             if url.path == "/api/status":
-                self._json(200, {"error": state.error})
+                self._json(200, {"error": state.error, "seatalk_send_enabled": send_enabled})
             elif url.path == "/api/dates":
                 self._json(200, available_dates(state.user_days))
             elif url.path == "/api/day":
@@ -96,6 +109,42 @@ def make_handler(state: State):
             else:
                 self._send(404, b"not found", "text/plain")
 
+        def do_POST(self):  # noqa: N802
+            url = urlparse(self.path)
+            if url.path != "/api/seatalk/send":
+                self._send(404, b"not found", "text/plain")
+                return
+            if not send_enabled:
+                self._json(403, {"error": "Seatalk sending is disabled. Start the server with --allow-seatalk-send."})
+                return
+            if self.headers.get("X-CFD-Confirm") != "1":  # blocks cross-site form posts
+                self._json(400, {"error": "missing confirmation header"})
+                return
+            try:
+                day = date.fromisoformat(parse_qs(url.query).get("date", [""])[0])
+            except ValueError:
+                self._json(400, {"error": "date must be YYYY-MM-DD"})
+                return
+            env = seatalk.load_env()
+            webhook = env.get("SEATALK_WEBHOOK_URL")
+            if not webhook:
+                self._json(500, {"error": "SEATALK_WEBHOOK_URL is not set (see .env.example)"})
+                return
+            with send_lock:
+                if last_sent[0] is not None and time.monotonic() - last_sent[0] < SEND_COOLDOWN_S:
+                    wait = int(SEND_COOLDOWN_S - (time.monotonic() - last_sent[0])) + 1
+                    self._json(429, {"error": f"Already sent a moment ago. Try again in {wait} s."})
+                    return
+                state.refresh()
+                message = build_message(day, state.cases, label_from_env(env))
+                try:
+                    resp = sender(webhook, message)
+                except Exception as exc:  # report the failure; the message was not confirmed sent
+                    self._json(502, {"error": f"Seatalk send failed: {exc}"})
+                    return
+                last_sent[0] = time.monotonic()
+            self._json(200, {"sent": True, "message_id": resp.get("message_id")})
+
         def log_message(self, *args):  # quiet
             pass
 
@@ -104,14 +153,17 @@ def make_handler(state: State):
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Serve the coin fraud dashboard.")
-    p.add_argument("--input", type=Path, required=True, help="user-day CSV")
+    p.add_argument("--input", type=Path, required=True, help="user-day CSV, or the Tisa tables directory with --format tisa")
+    p.add_argument("--format", choices=FORMATS, default="csv", help="input format (see cfd/loaders.py)")
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--blackbox", choices=["none", "dummy"], default="none",
                    help="'dummy' = demo heuristics standing in for the real model")
+    p.add_argument("--allow-seatalk-send", action="store_true",
+                   help="enable the dashboard's Send to Seatalk button (off by default; max 1 send/minute)")
     args = p.parse_args(argv)
-    state = State(args.input, args.rules, args.blackbox)
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state))
+    state = State(args.input, args.rules, args.blackbox, args.format)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(state, args.allow_seatalk_send))
     print(f"Dashboard: http://127.0.0.1:{args.port}/  (Ctrl+C to stop)")
     server.serve_forever()
 

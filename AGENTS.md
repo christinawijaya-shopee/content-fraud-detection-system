@@ -19,7 +19,7 @@ Why it matters (from the team whiteboard): P0 is direct loss, for example a coin
 | UI design | Viana |
 | Integration and website | the repo owner (Christina) |
 
-Real dummy CSV and its column names will be provided by the team later. When it arrives, adjust `cfd/contract.py` (see "Input contract"). Scope is the ID market only.
+Tisa's dummy tables (`data/tisa_dummy/`) are the main dummy data now; see "Real data mapping". Scope is the ID market only.
 
 ## How to run
 
@@ -29,7 +29,12 @@ Python 3 standard library only. Nothing to install. (pytest is not installed; te
 python scripts/make_dummy_data.py data/dummy_user_days.csv      # regenerate dummy input (seeded, deterministic)
 python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out [--blackbox dummy]
 python -m cfd.server   --input data/dummy_user_days.csv --port 8000 [--blackbox dummy]
-python -m unittest discover -s tests -t .                       # all tests (23 at the time of writing)
+# Tisa's dummy tables (30 days, 38,111 user-days), a directory instead of one CSV:
+python -m cfd.server   --input data/tisa_dummy --format tisa --port 8000
+python -m cfd.pipeline --input data/tisa_dummy --format tisa --out-dir out
+python -m cfd.alert    --input data/tisa_dummy --format tisa --date 2026-12-09   # DRY RUN of the Seatalk summary; add --send to really send
+python -m cfd.server   --input data/tisa_dummy --format tisa --allow-seatalk-send # enables the dashboard's Send to Seatalk button
+python -m unittest discover -s tests -t .                       # all tests (38 at the time of writing)
 ```
 
 - Dashboard: http://127.0.0.1:8000/ . The server binds to localhost only.
@@ -49,11 +54,14 @@ user-day CSV ──► blackbox (interface; dummy for now) ───────
 | `config/cycle_rules.csv` | Cycle rule table (data, not code). Edit this to change rules. |
 | `cfd/config.py` | Loads and validates the rule table; effective dates; segment fallback. |
 | `cfd/contract.py` | Shared input/output shapes: `UserDay`, `AbnormalCase`, CSV load/write. |
+| `cfd/loaders.py` | Input formats: `csv` (one row per user-day) and `tisa` (Tisa's reward, stay and account-record tables, joined into `UserDay`). |
 | `cfd/whitebox.py` | The deterministic rules (`allowances`, `evaluate`, `evaluate_all`). |
 | `cfd/blackbox.py` | `BlackboxDetector` interface, `NullBlackbox`, `DummyBlackbox` (demo only), `make_detector`. |
-| `cfd/report.py` | Daily summary and Seatalk message text. Nothing is sent. |
+| `cfd/report.py` | Daily summary and Seatalk message text (building only; nothing is sent here). |
+| `cfd/seatalk.py` | Posts one text message to the Seatalk group webhook. Dry-run unless `--send`. |
+| `cfd/alert.py` | Builds one day's fraud summary message (prefixed with a data label, default `[DUMMY DATA]`) and sends it with `--send`. |
 | `cfd/api.py` | Builds the dashboard payload for one day (KPIs, rows, why-flagged). |
-| `cfd/server.py` | Local HTTP server: `/`, `/api/dates`, `/api/day?date=`, `/api/status`. |
+| `cfd/server.py` | Local HTTP server: `/`, `/api/dates`, `/api/day?date=`, `/api/status`, and `POST /api/seatalk/send?date=` (disabled unless started with `--allow-seatalk-send`; needs header `X-CFD-Confirm: 1`; max 1 send per 60 s). |
 | `cfd/pipeline.py` | Batch run writing `out/` files. |
 | `web/index.html` | Dashboard (Viana's design, single file, no build step). |
 | `scripts/make_dummy_data.py` | Seeded dummy data with planted fraud. |
@@ -133,10 +141,20 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 | `max_cycle` | `finish_circle_cnt_drama_task_1d`, same table: the highest cycle the user finished that day |
 | `watch_duration_min` | `wt_min_1d`, `idecbi_mkt.content_short_drama_user_tbl_1d`, **summed per `user_id` and `grass_date`** (a user has several entrypoint rows a day) |
 | `coins_withdrawn` | `drama_withdraw_amt_1d`, same reward table (an amount, not a count) |
-| `withdraw_count` | `count(*)` of the withdraw rows `group by user, date` (decided 2026-12-09; the amount column alone cannot give a count) |
+| `withdraw_count` | count of account records per user and day with `opt_type = 3` AND `state = 3` AND `drama_reward_withdraw_amount > 0` (successful drama withdraws, Tisa's definition). A plain `count(*)` is wrong: on Tisa's data it flags 6,253 rows that her answer key calls normal, because failed withdraws, withdraws without drama coins and other `opt_type` values are counted too. Her source is still a proposal, not confirmed. |
 | `scroll_depth` | no source named yet; used only by the blackbox (Kak Juli) |
 
-## Dummy data
+## Tisa's dummy data (`data/tisa_dummy/`)
+
+Four CSVs from Tisa (copied unchanged from her package): `dummy_sd_reward_user_1d.csv`, `dummy_sd_user_stay_1d.csv`, `dummy_sd_account_record.csv`, and the answer key `dummy_sd_expected_result.csv`. 30 days (2026-11-10 to 2026-12-09), 38,111 user-days, 4,230 users, 1,634 fraud rows in her key, profiles `normal_user`, `fraudster_inflate`, `fraudster_bot`, `fraudster_multi_wd`, `fraudster_combo` and 33 hand-written `manual` scenarios (ids 1001-1030). Use `--format tisa`; the loader (`cfd/loaders.py`) joins the three input tables. `scroll_depth` has no source there, so it is 0 and the dummy blackbox flags nothing on this data.
+
+Verified 2026-12-09: our whitebox matches her answer key on all 38,111 rows for R1, R2 and R3 (`tests/test_loaders.py`, skipped if the files are absent), and flags exactly her 1,634 fraud rows. R4 and R5 fired on 574 rows, all fraud in her key, never alone, so on this data they add no new catches and no false positives. Her highest finished cycle is 4.
+
+Replay order for her data is the order of the reward file, so hand-written scenarios come first on 8 and 9 Dec.
+
+**Open conflict:** Kak Juli's fraud-pattern KB (real November data) shows normal users finishing about 25 cycles a day and fraud users about 83, while the cycle table has 4 cycles. On real data, R4 (cycle not defined) would flag most users. Tisa and Kak Juli need to confirm whether they describe the same "cycle" before any real-data use.
+
+## Our own dummy data (`data/dummy_user_days.csv`)
 
 `scripts/make_dummy_data.py` (seed 42): 3 days (2026-12-07 to 2026-12-09), 500 normal users a day, plus planted users, built on Tisa's cumulative minutes: 4 fixed whitebox cases (`F00001`-`F00004`), 26 random whitebox cases (`F00005`-`F00030`), and 8 blackbox-only cases (`M00001`-`M00008`). Expected result with `--blackbox dummy`: 38 abnormal users a day (30 whitebox, 8 ML) and no false positives on normal users. If you change the generator, regenerate and rerun the tests.
 
@@ -145,9 +163,9 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 - Python standard library only unless there is a strong reason; if you add a dependency, record it here and in the README.
 - Keep scoring logic deterministic and independent of the blackbox. The blackbox may add flags; it never changes whitebox results.
 - Validate inputs and config; do not silently invent values. A bad new data file must not break the running dashboard.
-- Never send real Seatalk messages. The current sink is a text file. Sending needs an explicit decision from the team.
+- Seatalk: `cfd/seatalk.py` can post to the group webhook but is **dry-run unless `--send` is passed** (`python -m cfd.seatalk --test [--send]`). The daily summary (`cfd.alert`) and the dashboard's Send to Seatalk button (only with `--allow-seatalk-send`, with a confirm dialog and a 60 s limit) are the only senders; messages carry a `[DUMMY DATA]` label (`SEATALK_DATA_LABEL`, set empty for real data). Do not add automatic or scheduled sending without an explicit decision from the team. Secrets live in the git-ignored `.env` (`OPENAI_API_KEY`, `SEATALK_WEBHOOK_URL`, `SEATALK_SIGNING_SECRET`; template in `.env.example`); never print, log or commit them. One test message was sent to the group on 2026-12-09 with the plain text body format and was accepted. The signing secret is loaded but **not applied**: how to sign requests is not verified (the SeaTalk docs need a login), and the unsigned request was accepted anyway.
 - Add or update a test for any rule, config or API change, and run the full suite before saying something works. State clearly what you did not verify.
-- Do not edit `data/dummy_user_days.csv` by hand; regenerate it.
+- Do not edit `data/dummy_user_days.csv` by hand; regenerate it. Do not edit the files in `data/tisa_dummy/`; they come from Tisa.
 - Do not commit `out/` or `__pycache__/` (already git-ignored).
 - The page is a single self-contained `web/index.html`. Keep Viana's visual design (colors, cards, table) unless she or Christina asks for a change.
 
@@ -156,11 +174,11 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 Done: whitebox rules and config table, shared contract, dummy data, batch pipeline, local server and API, dashboard with replay, Settings, why-flagged, ML filter, dummy blackbox, tests.
 
 Not done / open:
-- Real dummy CSV and its column names (team will provide).
+- Where `data/tisa_dummy/` and the generated dummy data should live in git (about 7.5 MB for Tisa's four files).
 - The real blackbox model and its reasons.
 - Should ML-only users count any coins as "abnormal"? Today they show 0 because their claims are within the allowed amount.
 - Confirm 1 coin = Rp 1.
 - Whether the first non-dummy run still matches Tisa's KB: the cycle table is unverified against production reward configuration.
-- Seatalk sending (message text exists, nothing is sent).
+- Seatalk: the daily summary can be sent from the CLI (`cfd.alert --send`) or the dashboard button (`--allow-seatalk-send`); nothing is scheduled, and the signing secret is still not applied.
 - Optional: an interface to edit the cycle rules (today: edit the CSV).
 - The repo is not committed beyond the initial commit; coordinate with the team before pushing.
