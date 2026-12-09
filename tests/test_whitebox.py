@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def rules(extra=()):
     base = [
         CycleRule("ALL", 1, 5, 400, date(2026, 1, 1), None),
-        CycleRule("ALL", 2, 15, 50000, date(2026, 1, 1), None),
-        CycleRule("ALL", 3, 45, 75000, date(2026, 1, 1), None),
-        CycleRule("ALL", 4, 100, 100000, date(2026, 1, 1), None),
+        CycleRule("ALL", 2, 20, 50000, date(2026, 1, 1), None),
+        CycleRule("ALL", 3, 65, 75000, date(2026, 1, 1), None),
+        CycleRule("ALL", 4, 165, 100000, date(2026, 1, 1), None),
     ]
     return CycleRuleSet(base + list(extra))
 
@@ -39,8 +39,8 @@ class WhiteboxTests(unittest.TestCase):
 
     def test_cumulative_allowance(self):
         # cycle 3 allows 400 + 50000 + 75000
-        self.assertIsNone(whitebox.evaluate(ud(3, 45, 125400), rules()))
-        self.assertIsNotNone(whitebox.evaluate(ud(3, 45, 125401), rules()))
+        self.assertIsNone(whitebox.evaluate(ud(3, 65, 125400), rules()))
+        self.assertIsNotNone(whitebox.evaluate(ud(3, 65, 125401), rules()))
 
     def test_cycle5_with_one_minute_watch(self):
         c = whitebox.evaluate(ud(5, 1, 0), rules())
@@ -58,6 +58,13 @@ class WhiteboxTests(unittest.TestCase):
         c = whitebox.evaluate(ud(1, 5, 400, withdraw_count=2), rules())
         self.assertEqual(c.rules_violated, "WITHDRAW_COUNT_GT_1")
         self.assertEqual(c.abnormal_coins, 0)
+
+    def test_multi_withdraw_rule_can_be_switched_off(self):
+        whitebox.CHECK_MULTI_WITHDRAW = False
+        try:
+            self.assertIsNone(whitebox.evaluate(ud(1, 5, 400, withdraw_count=5), rules()))
+        finally:
+            whitebox.CHECK_MULTI_WITHDRAW = True
 
     def test_zero_withdrawals_is_fine(self):
         self.assertIsNone(whitebox.evaluate(ud(1, 5, 400, withdraw_count=0), rules()))
@@ -85,7 +92,23 @@ class WhiteboxTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_shipped_config_loads(self):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
-        self.assertEqual([r.max_coin for r in rs.rules_for("ALL", D)], [400, 50000, 75000, 100000])
+        active = rs.rules_for("ALL", D)
+        self.assertEqual([r.max_coin for r in active], [400, 50000, 75000, 100000])
+        # cumulative minutes from Tisa's table: 5, 5+15, 5+15+45, 5+15+45+100
+        self.assertEqual([r.min_duration_min for r in active], [5, 20, 65, 165])
+
+    def test_tisa_worked_examples_with_shipped_config(self):
+        rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
+        cases = [  # (cycle finished, stay min, coins claimed, expect fraud)
+            (0, 2, 500, True),     # no cycle reached, allowed 0
+            (1, 5, 500, True),     # cycle 1, allowed 400
+            (2, 20, 50400, False), # cycle 2, allowed 50,400
+            (2, 30, 60000, True),  # still cycle 2 (30 < 65)
+            (2, 19.9, 50400, True),  # cycle 2 needs the full 20 minutes
+        ]
+        for cycle, stay, coins, fraud in cases:
+            got = whitebox.evaluate(ud(cycle, stay, coins), rs) is not None
+            self.assertEqual(got, fraud, (cycle, stay, coins))
 
     def test_gap_in_cycles_rejected(self):
         with self.assertRaises(ConfigError):

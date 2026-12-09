@@ -40,19 +40,63 @@ def summarize(cases: list[AbnormalCase]) -> list[DailySummary]:
     ]
 
 
-def format_seatalk(summary: DailySummary, top_cases: list[AbnormalCase], top_n: int = 5) -> str:
+# Plain-language wording for the Seatalk message (rule code -> long sentence, short phrase)
+_RULE_TEXT = {
+    "CLAIM_EXCEEDS_CYCLE": ("Claimed more than their cycle allows", "over cycle limit"),
+    "CLAIM_EXCEEDS_DURATION": ("Claimed more than their watch time allows", "over watch-time limit"),
+    "WITHDRAW_COUNT_GT_1": ("Withdrew more than once in a day", "multiple withdrawals"),
+    "CYCLE_EXCEEDS_DEFINED": ("Reached a cycle that does not exist", "unknown cycle"),
+    "CYCLE_DURATION_MISMATCH": ("Reached a higher cycle than their watch time unlocks", "cycle too high for watch time"),
+}
+_BLACKBOX_TEXT = ("Flagged by the AI blackbox", "AI blackbox")
+
+
+def _rule_text(case: AbnormalCase, code: str) -> tuple[str, str]:
+    if case.source == "blackbox":
+        return _BLACKBOX_TEXT
+    return _RULE_TEXT.get(code, (code, code))
+
+
+def _nice_date(day: date) -> str:
+    return f"{day.day} {day.strftime('%b %Y')}"
+
+
+def format_seatalk_clear(day: date) -> str:
+    return f"✅ Coin Fraud Alert — {_nice_date(day)}\n\nNo abnormal users detected."
+
+
+# Placeholder until the dashboard is deployed
+DASHBOARD_URL = "https://coin-fraud-dashboard.example.com (placeholder, not deployed yet)"
+
+
+def format_seatalk(summary: DailySummary, top_cases: list[AbnormalCase], dashboard_url: str | None = None) -> str:
+    """Human-readable daily alert: totals, why users were flagged, dashboard link."""
+    day_cases = [c for c in top_cases if c.grass_date == summary.grass_date]
+    users: dict[str, dict] = {}
+    for c in day_cases:
+        u = users.setdefault(c.user_id, {"coins": 0, "short": [], "long": set()})
+        u["coins"] = max(u["coins"], c.abnormal_coins)
+        for code in c.rules_violated.split(";"):
+            long_text, short_text = _rule_text(c, code)
+            if short_text not in u["short"]:
+                u["short"].append(short_text)
+            u["long"].add(long_text)
+
+    reasons: dict[str, int] = {}
+    for u in users.values():
+        for text in u["long"]:
+            reasons[text] = reasons.get(text, 0) + 1
+
+    n = summary.abnormal_users
     lines = [
-        f"[Coin fraud] {summary.grass_date}",
-        f"Abnormal users: {summary.abnormal_users:,}",
-        f"Abnormal coins: {summary.abnormal_coins:,}",
-        "By rule: " + (", ".join(f"{k}={v}" for k, v in sorted(summary.by_rule.items())) or "-"),
+        f"🚨 Coin Fraud Alert — {_nice_date(summary.grass_date)}",
+        "",
+        f"{n:,} abnormal {'user' if n == 1 else 'users'} flagged",
+        f"Abnormal coins: Rp {summary.abnormal_coins:,}",
+        "",
+        "Why they were flagged (one user can match several):",
     ]
-    worst = sorted(
-        (c for c in top_cases if c.grass_date == summary.grass_date),
-        key=lambda c: c.abnormal_coins,
-        reverse=True,
-    )[:top_n]
-    if worst:
-        lines.append(f"Top {len(worst)} by abnormal coins:")
-        lines += [f"- {c.user_id}: {c.abnormal_coins:,} ({c.rules_violated})" for c in worst]
+    lines += [f"• {text}: {count:,} {'user' if count == 1 else 'users'}"
+              for text, count in sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))]
+    lines += ["", f"Dashboard: {dashboard_url or DASHBOARD_URL}"]
     return "\n".join(lines)
