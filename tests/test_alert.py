@@ -39,7 +39,7 @@ class BuildMessageTests(unittest.TestCase):
         self.assertTrue(build_message(date(2026, 12, 8), self.cases(), label="DUMMY DATA").startswith("[DUMMY DATA] 🚨 Coin Fraud Alert"))
         self.assertIn("1 abnormal user flagged", msg)
         self.assertIn("Abnormal coins: Rp 500", msg)
-        self.assertTrue(msg.rstrip().splitlines()[-1].startswith("Dashboard: "))
+        self.assertNotIn("Dashboard", msg)  # no dashboard link line
 
     def test_empty_label_and_no_cases(self):
         msg = build_message(date(2026, 12, 9), self.cases(), label="")
