@@ -77,7 +77,8 @@ class DummyBlackbox:
                     cases.append(AbnormalCase(
                         grass_date=u.grass_date, user_id=u.user_id, source="blackbox",
                         rules_violated=self.NAME, coins_claimed=u.coins_claimed,
-                        allowed_by_cycle=None, allowed_by_duration=None, abnormal_coins=0,
+                        allowed_by_cycle=None, allowed_by_duration=None,
+                        abnormal_coins=u.coins_claimed // 2,  # demo estimate: half of the claim
                         detail="; ".join(r["text"] for r in reasons),
                         reasons=json.dumps(reasons),
                     ))

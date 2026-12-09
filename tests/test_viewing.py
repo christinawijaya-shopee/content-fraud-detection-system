@@ -167,3 +167,15 @@ class SampleFallbackTest(unittest.TestCase):
         if (full / VIEWING_FILES[0]).is_file():
             self.assertEqual(sorted(u.user_id + str(u.grass_date) for u in uds),
                              sorted(u.user_id + str(u.grass_date) for u in load_viewing(full, RULES, 1)))
+
+
+class BlackboxCoinsTest(unittest.TestCase):
+    def test_ml_only_row_shows_the_estimated_abnormal_coins(self):
+        from cfd.api import build_day
+        from cfd.contract import AbnormalCase, UserDay
+        ud = [UserDay(date(2026, 11, 15), "9", "ALL", 2, 30.0, 40000, 0, 1, 0)]  # within the rules
+        ml = AbnormalCase(date(2026, 11, 15), "9", "blackbox", "llm", 40000, None, None, 36000, "x", "[]")
+        day = build_day(date(2026, 11, 15), ud, [ml], RULES)
+        self.assertEqual(day["rows"][0]["rules"], ["ML"])
+        self.assertEqual(day["rows"][0]["excess"], 36000)
+        self.assertEqual(day["kpis"]["abnormal_coins"], 36000)

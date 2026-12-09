@@ -120,6 +120,7 @@ Output, one row per abnormal user-day (`AbnormalCase`): `grass_date, user_id, so
 Definitions that matter:
 - `abnormal_coins` = coins claimed above the lower of the two allowances. A withdrawal-only violation therefore shows 0.
 - A user flagged by both whitebox and blackbox counts once; for coins we take the larger value (no double counting).
+- **Blackbox (ML) abnormal coins are an estimate:** coins claimed x the model's confidence (the demo heuristic blackbox uses half the claim), because the rules saw nothing wrong with the claim itself. It is an expected value, not a measured excess, and the Ask AI helper says so.
 - Dashboard KPIs: *Active earners* = users with coins claimed > 0. *Withdrawn by abnormal user* = per user, the smaller of coins withdrawn and the excess (so it never exceeds 100%).
 - **Demo coin scale:** the dashboard and Seatalk message multiply coin amounts by `DEFAULT_COIN_SCALE` (50, `cfd/report.py`; `--coin-scale 1` shows the measured values) so the dummy impact reads as hundreds of millions per day. It is applied only to displayed coin amounts after detection, never to scoring, and both the dashboard caption and the Seatalk note say "demo scale". `cfd.server` also defaults to `--sample-pct 1` (the blackbox team's days then have about the same user count as the whitebox team's).
 - Coins are shown as Rp at 1 coin = Rp 1, as in Viana's design. Confirmed by the user on 2026-12-09.
@@ -209,7 +210,6 @@ Done: whitebox rules and config table, shared contract, dummy data, batch pipeli
 Not done / open:
 - Where `data/claims_v1/` and the generated dummy data should live in git (about 7.5 MB for the whitebox team's four files).
 - The real blackbox model and its reasons.
-- Should ML-only users count any coins as "abnormal"? Today they show 0 because their claims are within the allowed amount.
 - Whether the first non-dummy run still matches the whitebox team's KB: the cycle table is unverified against production reward configuration.
 - Seatalk: the daily summary can be sent from the CLI (`cfd.alert --send`) or the dashboard button (`--allow-seatalk-send`); nothing is scheduled, and the signing secret is still not applied.
 - Optional: an interface to edit the cycle rules (today: edit the CSV).

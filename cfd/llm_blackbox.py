@@ -324,10 +324,13 @@ class LLMBlackbox:
                 "typical": clean(r.get("typical"), 40), "text": text}
 
     def _to_case(self, u: UserDay, flag: dict) -> AbnormalCase:
+        # Estimated abnormal coins = coins claimed x the model's confidence (an expected value, not a
+        # measured excess: the rules saw nothing wrong with the claim itself).
+        estimate = round(u.coins_claimed * min(1.0, max(0.0, float(flag["confidence"]))))
         return AbnormalCase(
             grass_date=u.grass_date, user_id=u.user_id, source="blackbox",
             rules_violated=f"{self.NAME} ({self.model})", coins_claimed=u.coins_claimed,
-            allowed_by_cycle=None, allowed_by_duration=None, abnormal_coins=0,
+            allowed_by_cycle=None, allowed_by_duration=None, abnormal_coins=estimate,
             detail=f"confidence {flag['confidence']}: " + "; ".join(r["text"] for r in flag["reasons"]),
             reasons=json.dumps(flag["reasons"]),
         )
