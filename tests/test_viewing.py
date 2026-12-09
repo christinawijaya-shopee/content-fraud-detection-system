@@ -143,13 +143,15 @@ class CoinScaleTest(unittest.TestCase):
         self.assertEqual(big["kpis"]["abnormal_users"], base["kpis"]["abnormal_users"])
         self.assertEqual(big["coin_scale"], 50)
 
-    def test_seatalk_message_discloses_scale(self):
+    def test_seatalk_message_uses_scaled_coins_without_a_note(self):
         from cfd.alert import build_message
         ud = [__import__("cfd.contract", fromlist=["UserDay"]).UserDay(
             date(2026, 11, 15), "9", "ALL", 1, 3.0, 500, 0, 1, 0)]
         cases = whitebox.evaluate_all(ud, RULES)
-        self.assertIn("demo scale x50", build_message(date(2026, 11, 15), cases, coin_scale=50))
-        self.assertNotIn("demo scale", build_message(date(2026, 11, 15), cases))
+        scaled = build_message(date(2026, 11, 15), cases, coin_scale=50)
+        plain = build_message(date(2026, 11, 15), cases)
+        self.assertNotIn("demo scale", scaled)  # the message carries no scale note
+        self.assertNotEqual(scaled, plain)       # but its coin total is scaled
 
 
 class SampleFallbackTest(unittest.TestCase):

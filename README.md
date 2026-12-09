@@ -3,7 +3,7 @@
 **Catch abnormal Watch & Earn coin claims every day, before the loss grows.**
 Built for the Shopee ID BI Hackathon.
 
-> **Everything here runs on dummy data.** No real user data is used, and no number is a real fraud result. Coin amounts on the dashboard and in the Seatalk message are shown at a **demo scale** (x50) so the impact is readable; the page and the message say so.
+> **Everything here runs on dummy data.** No real user data is used, and no number is a real fraud result. Coin amounts on the dashboard and in the Seatalk message are shown at a **demo scale** (x50) so the impact is readable; the dashboard says so in its caption.
 
 ## The problem
 

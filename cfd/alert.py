@@ -33,10 +33,7 @@ def build_message(day: date, cases: list[AbnormalCase], label: str = DEFAULT_LAB
     if not summaries:
         return prefix + format_seatalk_clear(day)
     summary = dataclasses.replace(summaries[0], abnormal_coins=summaries[0].abnormal_coins * coin_scale)
-    text = prefix + format_seatalk(summary, day_cases)
-    if coin_scale != 1:
-        text += f"\n\nNote: coin amounts are shown at demo scale x{coin_scale} (dummy data)."
-    return text
+    return prefix + format_seatalk(summary, day_cases)
 
 
 def label_from_env(env: dict[str, str]) -> str:
