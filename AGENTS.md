@@ -118,7 +118,7 @@ Candidate features: coins claimed, coins withdrawn, max cycle, scroll depth, wat
 ## Dashboard behaviour
 
 - Layout is fluid (works in split screen); the table scrolls sideways in its own box on narrow widths.
-- **Play** replays the selected date's abnormal users in input-file order to simulate a live feed; KPIs follow the replay; newest rows are highlighted on top; it stops when the day is complete. **Settings** has refresh interval, replay speed (1, 2 or 4 users per tick), a Show filter (all, rule-based only, blackbox only) and rows shown. **Reset replay** shows the full day.
+- **Play** replays the selected date's abnormal users in input-file order to simulate a live feed; KPIs follow the replay; newest rows are highlighted on top; it stops when the day is complete. The replay adds **one user at a time** and the new row fades in. **Settings** has the speed (0.3 s, 0.6 s default, 1 s or 2 s per user), a Show filter (all, rule-based only, blackbox only) and rows shown. **Reset replay** shows the full day.
 - Click a row to expand **Why flagged**.
 - The date picker lists the dates in the data.
 - The dummy data has no per-user timestamp, so replay order is just file order.

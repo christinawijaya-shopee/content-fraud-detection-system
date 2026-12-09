@@ -35,7 +35,8 @@ html,body{background:var(--bg);font-family:Inter,"Segoe UI",Roboto,Arial,sans-se
 table{width:100%;min-width:760px;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px}
 th{background:var(--ns);font-size:12px;font-weight:500;color:var(--t2);text-align:left;padding:12px}
 td{padding:10px 12px;border-top:1px solid var(--bd);transition:background 1.2s}
-tr.new td{background:var(--pks)}
+tr.new td{background:var(--pks);animation:rowin .6s ease-out}
+@keyframes rowin{from{opacity:0;background:#F8C9DA}to{opacity:1;background:var(--pks)}}
 .r{text-align:right}
 
 select.sel{font:500 13px Inter,"Segoe UI",sans-serif;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:#fff;color:var(--t1)}
@@ -68,8 +69,7 @@ tr.why .tag{display:inline-block;font-size:11px;font-weight:600;margin-right:6px
  </div>
  <div class="tune" id="tune">
   <b style="font-size:14px">Settings</b>
-  <label>Refresh every<select id="speed"><option value="1000">1 second</option><option value="2000" selected>2 seconds</option><option value="5000">5 seconds</option></select></label>
-  <label>Replay speed <span id="intTxt">Medium</span><input type="range" id="intensity" min="1" max="3" value="2"></label>
+  <label>Speed (one user at a time)<select id="speed"><option value="300">Fast: 0.3 s per user</option><option value="600" selected>Normal: 0.6 s per user</option><option value="1000">Slow: 1 s per user</option><option value="2000">Very slow: 2 s per user</option></select></label>
   <label>Show<select id="showSel"><option value="all" selected>All abnormal users</option><option value="rules">Rule-based only</option><option value="ml">Blackbox (ML) only</option></select></label>
   <label>Rows shown<select id="rowsN"><option>6</option><option>8</option><option selected>12</option><option>25</option><option>50</option><option value="0">All</option></select></label>
   <button class="btn s" id="reset" style="justify-content:center">Reset replay</button>
@@ -94,7 +94,6 @@ const fd=n=>Number(n).toFixed(1).replace(".",",");
 const rp=n=>n>=1e6?"Rp "+(n/1e6).toFixed(1).replace(".",",")+" jt":"Rp "+fm(n);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const COLS=[["User ID"],["Staytime (min)",1],["Required staytime (min)",1],["Coin claimed",1],["Max allowed coins claimed",1],["Abnormal coins claimed",1],["Withdraw/day",1],["Rules triggered"]];
-const STEPS=[1,2,4];                 // abnormal users revealed per tick for Low / Medium / High
 let data=null, order=[], rev=0, timer=null, fresh=new Set(), open=new Set();
 
 async function get(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" -> HTTP "+r.status);return r.json()}
@@ -156,14 +155,14 @@ function render(){
   $("tbl").innerHTML="<tr>"+COLS.map(([l,r])=>`<th class="${r?'r':''}">${l}</th>`).join("")+"</tr>"+
     (show.length?show.map(rowHtml).join("")
       :`<tr><td colspan="8" class="empty">No abnormal users ${n?"yet":"on this date"}.</td></tr>`);
-  setTimeout(()=>document.querySelectorAll("tr.new").forEach(e=>e.classList.remove("new")),900);
+  setTimeout(()=>document.querySelectorAll("tr.new").forEach(e=>e.classList.remove("new")),700);
   $("foot").textContent=timer
     ?`Showing ${show.length} latest of ${fm(rev)} abnormal users · newest first`
     :`Showing ${show.length} of ${fm(rev)} abnormal users · sorted by excess coin, then withdraw count`+(rev<n?` · replay paused at ${fm(rev)} of ${fm(n)}`:"");
 }
 function tick(){
-  const n=order.length, step=STEPS[+$("intensity").value-1];
-  const from=rev; rev=Math.min(n,rev+step);
+  const n=order.length;
+  const from=rev; rev=Math.min(n,rev+1);   // one abnormal user per tick
   fresh=new Set(order.slice(from,rev).map(o=>o.user));
   clock();
   if(rev>=n){setPlay(false);fresh=new Set();return}   // replay finished: stop and show the full day
@@ -183,7 +182,6 @@ function setPlay(on){
 $("play").onclick=()=>setPlay(!timer);
 $("tuneBtn").onclick=()=>$("tune").classList.toggle("on");
 $("speed").onchange=()=>{if(timer)setPlay(true)};
-$("intensity").oninput=()=>$("intTxt").textContent=["Low","Medium","High"][$("intensity").value-1];
 $("rowsN").onchange=render;
 $("reset").onclick=()=>{setPlay(false);rev=order.length;fresh=new Set();render()};
 $("dateSel").onchange=async()=>{
