@@ -18,10 +18,7 @@ RULE_LEGEND = [
     ("R3", "WITHDRAW_COUNT_GT_1", "Withdraw > 1x / day"),
     ("R4", "CYCLE_EXCEEDS_DEFINED", "Cycle not defined in rules"),
     ("R5", "CYCLE_DURATION_MISMATCH", "Cycle higher than staytime unlocks"),
-    ("V1", "NO_REAL_VIEWING", "No real SD viewing that day"),
-    ("V2", "CLAIM_TIME_VS_VIEWING", "Claimed minutes far above real viewing"),
-    ("V3", "CYCLES_VS_VIEWING", "Many cycles, little real viewing"),
-    ("V4", "COINS_VS_VIEWING", "Many coins, little real viewing"),
+    ("R6", "CLAIM_VS_REAL_VIEWING", "Claimed far more than really viewed"),
 ]
 _CODE_TO_SHORT = {code: short for short, code, _ in RULE_LEGEND}
 BLACKBOX_SHORT = "ML"
@@ -82,7 +79,7 @@ def build_day(
         rules, by_cycle, by_duration, _ = whitebox.allowances(ud, ruleset)
         max_allowed = min(by_cycle, by_duration)
         excess = max(ud.coins_claimed - max_allowed, 0)
-        # viewing rules (V1-V4) report coins claimed without real viewing as abnormal too
+        # viewing rules (R6) report coins claimed without real viewing as abnormal too
         excess = max([excess] + [c.abnormal_coins for c in group if c.source == "whitebox"])
         # cycle 0 has no staytime requirement; undefined cycles show the highest defined one
         reached = min(ud.max_cycle, len(rules))

@@ -28,6 +28,16 @@ html,body{background:var(--bg);font-family:Inter,"Segoe UI",Roboto,Arial,sans-se
 .kpi.P{background:linear-gradient(180deg,#fff,var(--pks))}.kpi.B{background:linear-gradient(180deg,#fff,var(--bls))}
 .kh{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--t2)}
 .dot{width:8px;height:8px;border-radius:50%}.kv{font-size:28px;font-weight:700;transition:color .3s}
+#loading{display:none;flex-direction:column;align-items:center;gap:10px;padding:28px 0 24px;color:var(--t2);font-size:13px}
+#loading.on{display:flex}
+#loading .road{position:relative;width:min(420px,80%);height:56px;overflow:hidden;border-bottom:3px solid var(--bd)}
+#loading .road::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:repeating-linear-gradient(90deg,var(--t2) 0 18px,transparent 18px 38px);opacity:.45;animation:dash .6s linear infinite}
+#loading svg{position:absolute;bottom:3px;left:0;width:84px;height:44px;animation:drive 2.6s ease-in-out infinite alternate}
+#loading .wheel{transform-box:fill-box;transform-origin:center;animation:spin .5s linear infinite}
+@keyframes drive{from{left:0}to{left:calc(100% - 84px)}}
+@keyframes dash{from{background-position:0 0}to{background-position:-38px 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#loading svg,#loading .road::after,#loading .wheel{animation:none}}
 .panel{background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:16px}
 .ph b{font-size:16px;display:block;margin-bottom:2px}
 .badge{display:inline-block;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:500;margin-right:4px}
@@ -102,7 +112,7 @@ body.picking #pickBar{display:block}
   <b style="font-size:14px">Settings</b>
   <label>Speed (one user at a time)<select id="speed"><option value="300">Fast: 0.3 s per user</option><option value="600" selected>Normal: 0.6 s per user</option><option value="1000">Slow: 1 s per user</option><option value="2000">Very slow: 2 s per user</option></select></label>
   <label>Show<select id="showSel"><option value="all" selected>All abnormal users</option><option value="rules">Rule-based only</option><option value="ml">Blackbox (ML) only</option></select></label>
-  <label>Rows shown<select id="rowsN"><option>6</option><option>8</option><option selected>12</option><option>25</option><option>50</option><option value="0">All</option></select></label>
+  <label>Rows shown<select id="rowsN"><option>6</option><option>8</option><option>12</option><option>25</option><option>50</option><option value="0" selected>All</option></select></label>
   <button class="btn s" id="reset" style="justify-content:center">Reset replay</button>
  </div>
 </div>
@@ -115,6 +125,7 @@ body.picking #pickBar{display:block}
    <div><b>Abnormal user detail</b><span class="cap" id="cap"></span></div>
   </div>
   <div id="legend" data-ask="legend" data-name="Rule legend" style="display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;color:var(--t2)"></div>
+  <div id="loading" role="status" aria-live="polite"><div class="road"><svg viewBox="0 0 84 44" aria-hidden="true"><rect x="6" y="18" width="72" height="16" rx="6" fill="#f5b800"/><path d="M20 18l8-12h26l10 12z" fill="#ffd23f"/><path d="M27 17l6-9h8v9zM44 17V8h8l7 9z" fill="#dff3ff"/><rect x="36" y="3" width="12" height="5" rx="1.5" fill="#e0334c"/><rect x="6" y="25" width="72" height="3" fill="#222" opacity=".25"/><g class="wheel"><circle cx="24" cy="35" r="7" fill="#222"/><circle cx="24" cy="35" r="3" fill="#bbb"/><path d="M24 29v12M18 35h12" stroke="#777" stroke-width="1.5"/></g><g class="wheel"><circle cx="62" cy="35" r="7" fill="#222"/><circle cx="62" cy="35" r="3" fill="#bbb"/><path d="M62 29v12M56 35h12" stroke="#777" stroke-width="1.5"/></g></svg></div><div id="loadTxt">Running the AI blackbox for this date. The first time for a date can take a minute or two…</div></div>
   <div data-ask="table" data-name="Abnormal user table" style="overflow-x:auto"><table id="tbl"></table></div>
   <div class="cap" id="foot"></div>
  </div>
@@ -153,15 +164,16 @@ async function loadDates(){
 }
 // Load the selected day. The dummy day is replayed in input-file order (seq) to simulate a live feed.
 async function loadDay(){
-  if(blackboxMode==="llm")showMsg("Running the AI blackbox for this date. The first time can take up to a minute…",true);
-  try{data=await get("/api/day?date="+encodeURIComponent($("dateSel").value))}finally{if(blackboxMode==="llm")showMsg("")}
+  const wait=blackboxMode==="llm";
+  if(wait){data=null;$("tbl").innerHTML="";$("foot").textContent="";$("kpis").innerHTML="";$("cap").textContent="";$("loading").classList.add("on")}
+  try{data=await get("/api/day?date="+encodeURIComponent($("dateSel").value))}finally{$("loading").classList.remove("on")}
   order=[...data.rows].sort((a,b)=>a.seq-b.seq);
   rev=order.length; fresh=new Set(); open=new Set();
   showErr(data.data_error?"Latest data file could not be loaded, showing the last valid data. "+data.data_error:(data.blackbox_error?"AI blackbox unavailable, showing rule-based results only. "+data.blackbox_error:""));
   clock();
 }
 async function init(){
-  try{await loadDates();if(!$("dateSel").value){showErr("No data found in the input file.");return}await loadDay();render()}
+  try{await loadDates();if(!$("dateSel").value){showErr("No data found in the input file.");return}await loadDay();render();setPlay(true)}   // auto-play once the day (and the AI blackbox) is ready
   catch(e){showErr("Could not load data: "+e.message)}
 }
 // KPIs follow the replay: with everything revealed they equal the server totals.
@@ -233,7 +245,7 @@ $("rowsN").onchange=render;
 $("reset").onclick=()=>{setPlay(false);rev=order.length;fresh=new Set();render()};
 $("dateSel").onchange=async()=>{
   setPlay(false);
-  try{await loadDay();render()}catch(e){showErr("Could not load data: "+e.message)}
+  try{await loadDay();render();setPlay(true)}catch(e){showErr("Could not load data: "+e.message)}
 };
 $("seatalkBtn").onclick=async()=>{
   if(!data)return;

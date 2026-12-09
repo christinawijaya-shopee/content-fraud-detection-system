@@ -34,7 +34,7 @@ Kakjuli mapping (HACKATHON SCALING, demo only; the real cycle config replaces it
   coins_claimed       round(min(1, ratio) * our cumulative coins unlocked at that many minutes)
                       where ratio = raw coins / (33 * raw cycles); 33 = top of her normal 27-33
                       coins per cycle. Capped at our limit on purpose: her users differ by
-                      coin rate only a little, so fraud is caught by the viewing rules V1-V4
+                      coin rate only a little, so fraud is caught by the viewing rules R6
                       (Kak Juli's), not by our coin limits R1/R2, which stay quiet on this data
   sd_watch_min        wt_min_1d summed per user and day; no SD row = 0 (her COALESCE)
   raw_cycles/raw_coins  her values before scaling, used by the viewing rules (cfd/viewing.py)

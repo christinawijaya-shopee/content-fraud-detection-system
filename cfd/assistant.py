@@ -79,7 +79,7 @@ def system_prompt(ruleset: CycleRuleSet, day: date) -> str:
         "How it works:\n"
         "- Whitebox rules: R1 claimed more than the cycle allows; R2 claimed more than the watch time allows; "
         "R3 more than one successful drama withdraw in a day; R4 cycle not in the table; R5 cycle higher than "
-        "the watch time unlocks. V1 to V4 compare claimed minutes, cycles and coins with real viewing minutes.\n"
+        "the watch time unlocks. R6 compares claimed minutes, cycles and coins with real viewing minutes.\n"
         "- ML means an AI blackbox flagged the user. It is a suggestion for an analyst to check, not proof, and it "
         "does not estimate abnormal coins (those rows can show 0).\n"
         "- Abnormal coins = coins claimed above the lower of the cycle allowance and the watch-time allowance. "

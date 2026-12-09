@@ -56,9 +56,10 @@ class KakJuliTest(unittest.TestCase):
 
     def test_viewing_rules(self):
         self.assertNotIn("1", self.cases)                   # normal, watched
-        self.assertIn("NO_REAL_VIEWING", self.cases["2"].rules_violated)
-        self.assertNotIn("NO_REAL_VIEWING", self.cases["3"].rules_violated)
-        self.assertIn("CYCLES_VS_VIEWING", self.cases["3"].rules_violated)
+        self.assertEqual(self.cases["2"].rules_violated, "CLAIM_VS_REAL_VIEWING")
+        self.assertIn("no real SD viewing", self.cases["2"].detail)
+        self.assertEqual(self.cases["3"].rules_violated, "CLAIM_VS_REAL_VIEWING")
+        self.assertIn("cycles with only", self.cases["3"].detail)
         self.assertNotIn("4", self.cases)                   # 3 claimed min, 4 viewed: fine
 
     def test_abnormal_coins_are_unwatched_share(self):
