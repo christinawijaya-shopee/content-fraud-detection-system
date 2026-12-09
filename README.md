@@ -56,3 +56,19 @@ This schema is an assumption until the real CSV arrives; adjust `cfd/contract.py
 See the docstring in `cfd/whitebox.py` for exact definitions. In short, a user-day is abnormal if coins claimed exceed the cumulative allowance by cycle reached or by watch duration, if there is more than one withdrawal, if the cycle is not defined, or if the cycle reached is higher than the watch time unlocks.
 
 **AI blackbox:** `--blackbox llm` uses the OpenAI API (key in `.env`, see `.env.example`) with `config/blackbox_kb.md`. Costs money per run (cached in `cache/`), sends anonymised numeric features only. Experimental: on Tisa's dummy data it flags many normal users.
+
+## Deploy (live server)
+
+The app is the Python standard library only (no `pip install`). To serve it beyond your own machine:
+
+```
+set CFD_ACCESS_PASSWORD=...   # required with --host 0.0.0.0; browsers ask for it (any user name)
+set OPENAI_API_KEY=...        # optional: AI blackbox + Ask AI
+python -m cfd.server --host 0.0.0.0 --port 8000        # add --demo to let it post to Seatalk
+```
+
+Or with Docker (not tested yet): see the `Dockerfile` at the top of the repo. Notes:
+- Secrets come from environment variables on the host; `.env` is never copied into the image.
+- Mount `cache/` as a volume so AI results survive restarts (otherwise each date is re-run).
+- `data/kak_juli/` is git-ignored, so an image built from a fresh checkout has only Tisa's data; build from a folder that contains it, or copy a 1% sample.
+- Do not use `--demo` / `--allow-seatalk-send` on a link others can open.
