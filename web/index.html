@@ -105,7 +105,7 @@ body.picking #pickBar{display:block}
  <div class="actions">
   <span class="live" id="live"><i></i><span id="liveTxt">Paused</span></span>
   <span class="upd" id="upd">Loading…</span>
-  <select class="sel" id="dateSel" aria-label="Data date"></select>
+  <span class="cap">From</span><select class="sel" id="dateSel" aria-label="Start date"></select><span class="cap">to</span><select class="sel" id="dateEnd" aria-label="End date"></select>
   <button class="btn s" id="seatalkBtn" style="display:none">Send to Seatalk</button>
   <button class="btn p" id="play"></button>
   <button class="btn s" id="tuneBtn"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 3h12M1 7h12M1 11h12"/><circle cx="9" cy="3" r="2" fill="#fff"/><circle cx="4" cy="7" r="2" fill="#fff"/><circle cx="8" cy="11" r="2" fill="#fff"/></svg>Settings</button>
@@ -152,23 +152,29 @@ let data=null, order=[], rev=0, timer=null, fresh=new Set(), open=new Set();
 
 async function get(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" -> HTTP "+r.status);return r.json()}
 function showMsg(text,good){const m=$("msg");m.textContent=text||"";m.classList.toggle("on",!!text);m.classList.toggle("good",!!good)}
-let blackboxMode="none";
+let blackboxMode="none", autoSeatalk=false;
 async function initSeatalk(){
-  try{const st=await get("/api/status");blackboxMode=st.blackbox||"none";$("seatalkBtn").style.display=st.seatalk_send_enabled?"":"none";$("askBtn").style.display=st.assistant_enabled?"flex":"none"}catch(e){}
+  try{const st=await get("/api/status");blackboxMode=st.blackbox||"none";autoSeatalk=!!st.auto_seatalk;$("seatalkBtn").style.display=st.seatalk_send_enabled?"":"none";$("askBtn").style.display=st.assistant_enabled?"flex":"none"}catch(e){}
 }
 function showErr(msg){const e=$("err");e.textContent=msg||"";e.classList.toggle("on",!!msg)}
 function clock(){$("upd").textContent="Last updated: "+new Date().toLocaleString("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",timeZone:"Asia/Jakarta"})+" WIB"}
 
+const isRange=()=>!!(data&&data.range);
+const fdate=s=>new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+const dshort=s=>new Date(s+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short"});
+const rk=o=>o.date?o.date+"|"+o.user:o.user;
+function rangeUrl(){const a=$("dateSel").value,b=$("dateEnd").value;
+  return a===b?"/api/day?date="+encodeURIComponent(a):"/api/range?start="+encodeURIComponent(a)+"&end="+encodeURIComponent(b)}
 async function loadDates(){
   const dates=await get("/api/dates"), sel=$("dateSel");
   sel.innerHTML=dates.map(d=>`<option value="${d}">${d}</option>`).join("");
-  sel.value=dates[dates.length-1];
+  sel.value=dates[dates.length-1];$("dateEnd").innerHTML=sel.innerHTML;$("dateEnd").value=sel.value;
 }
 // Load the selected day. The dummy day is replayed in input-file order (seq) to simulate a live feed.
 async function loadDay(){
   const wait=blackboxMode==="llm";
   if(wait){data=null;$("tbl").innerHTML="";$("foot").textContent="";$("kpis").innerHTML="";$("cap").textContent="";$("loading").classList.add("on")}
-  try{data=await get("/api/day?date="+encodeURIComponent($("dateSel").value))}finally{$("loading").classList.remove("on")}
+  try{data=await get(rangeUrl())}finally{$("loading").classList.remove("on")}
   order=[...data.rows].sort((a,b)=>a.seq-b.seq);
   rev=order.length; fresh=new Set(); open=new Set();
   showErr(data.data_error?"Latest data file could not be loaded, showing the last valid data. "+data.data_error:(data.blackbox_error?"AI blackbox unavailable, showing rule-based results only. "+data.blackbox_error:""));
@@ -183,12 +189,12 @@ function kpiNow(){
   const n=order.length, k=data.kpis;
   if(rev>=n)return k;
   const shown=order.slice(0,rev);
-  return {active_earners:Math.round(k.active_earners*rev/n),abnormal_users:rev,
+  return {active_earners:Math.round(k.active_earners*rev/n),abnormal_users:isRange()?new Set(shown.map(o=>o.user)).size:rev,
     abnormal_coins:shown.reduce((s,o)=>s+o.excess,0),abnormal_coins_withdrawn:shown.reduce((s,o)=>s+o.withdrawn_abnormal,0)};
 }
 function rowHtml(o){
-  const isOpen=open.has(o.user);
-  const main=`<tr data-u="${esc(o.user)}" data-ask="row" data-user="${esc(o.user)}" data-name="User ${esc(o.user)}" class="${timer&&fresh.has(o.user)?'new':''}"><td><span class="chev">${isOpen?"▾":"▸"}</span>${esc(o.user)}</td><td class="r">${fd(o.stay)}</td><td class="r">${fd(o.required_stay)}</td><td class="r">${fm(o.coin)}</td><td class="r">${fm(o.max_allowed)}</td><td class="r">${fm(o.excess)}</td><td class="r">${o.withdraw}</td><td>${o.rules.map(c=>`<span class="badge ${c==="ML"?"B_":"P_"}">${esc(c)}</span>`).join("")}</td></tr>`;
+  const k=rk(o), isOpen=open.has(k);
+  const main=`<tr data-u="${esc(k)}" data-ask="row" data-user="${esc(o.user)}" data-date="${esc(o.date||"")}" data-name="User ${esc(o.user)}" class="${timer&&fresh.has(k)?'new':''}"><td><span class="chev">${isOpen?"▾":"▸"}</span>${esc(o.user)}${o.date?` <span class="cap">${dshort(o.date)}</span>`:""}</td><td class="r">${fd(o.stay)}</td><td class="r">${fd(o.required_stay)}</td><td class="r">${fm(o.coin)}</td><td class="r">${fm(o.max_allowed)}</td><td class="r">${fm(o.excess)}</td><td class="r">${o.withdraw}</td><td>${o.rules.map(c=>`<span class="badge ${c==="ML"?"B_":"P_"}">${esc(c)}</span>`).join("")}</td></tr>`;
   if(!isOpen)return main;
   const items=(o.why&&o.why.length?o.why:[{kind:"rule",text:"No detail available"}])
     .map(w=>`<li><span class="tag" style="color:${w.kind==="ml"?"var(--bl)":"var(--pk)"}">${w.kind==="ml"?"Blackbox":"Rule"}</span>${esc(w.text)}</li>`).join("");
@@ -199,34 +205,43 @@ function render(){
   const k=kpiNow(), n=order.length;
   const pct=k.active_earners?(k.abnormal_users/k.active_earners*100).toFixed(2).replace(".",","):"0,00";
   const wdPct=k.abnormal_coins?Math.round(k.abnormal_coins_withdrawn/k.abnormal_coins*100):0;
-  const KP=[["Active earners",fm(k.active_earners),"Users who claimed coins","N"],
-    ["Total abnormal users",fm(k.abnormal_users),pct+"% of active earners","P"],
-    ["Abnormal coins",rp(k.abnormal_coins),"Excess over max allowed","P"],
+  const KP=[["Active earners",fm(k.active_earners),isRange()?"Unique users who claimed coins":"Users who claimed coins","N"],
+    ["Total abnormal users",fm(k.abnormal_users),pct+"% of active earners"+(isRange()?" · unique users":""),"P"],
+    ["Abnormal coins",rp(k.abnormal_coins),isRange()?"Excess over max allowed, summed over days":"Excess over max allowed","P"],
     ["Withdrawn by abnormal user",rp(k.abnormal_coins_withdrawn),wdPct+"% already withdrawn","B"]];
   const KC={N:["var(--t2)","var(--t1)"],P:["var(--pk)","var(--pk)"],B:["var(--bl)","var(--bl)"]};
   $("kpis").innerHTML=KP.map(([t,v,c,tn])=>`<div class="kpi ${tn}" data-ask="kpi" data-name="${t}"><div class="kh"><span class="dot" style="background:${KC[tn][0]}"></span>${t}</div><div class="kv" style="color:${KC[tn][1]}">${v}</div><div class="cap">${c}</div></div>`).join("");
-  $("cap").textContent="Data: "+new Date(data.date+"T00:00:00").toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"});
+  $("cap").textContent="Data: "+(data.range?fdate(data.range.start)+" to "+fdate(data.range.end)+" ("+data.range.days+" days, cumulative)":fdate(data.date))+(data.coin_scale>1?" · demo scale ×"+data.coin_scale+" (dummy data)":"");
   $("legend").innerHTML=data.legend.map(l=>`<span><span class="badge ${l.short==="ML"?"B_":"P_"}">${esc(l.short)}</span>${esc(l.label)}</span>`).join("");
 
   const revealed=order.slice(0,rev);
   const list=timer?[...revealed].reverse()   // live: newest first
     :[...revealed].sort((a,b)=>b.excess-a.excess||b.withdraw-a.withdraw||a.user.localeCompare(b.user));
   const f=$("showSel").value, filtered=f==="ml"?list.filter(o=>o.rules.includes("ML")):f==="rules"?list.filter(o=>o.rules.some(c=>c!=="ML")):list;
-  const N=+$("rowsN").value, show=N?filtered.slice(0,N):filtered;
-  $("tbl").innerHTML="<tr>"+COLS.map(([l,r])=>`<th class="${r?'r':''}">${l}</th>`).join("")+"</tr>"+
+  const unit=isRange()?"user-days":"users", N=+$("rowsN").value, show=N?filtered.slice(0,N):filtered;
+  $("tbl").innerHTML="<tr>"+COLS.map(([l,r])=>`<th class="${r?'r':''}">${isRange()&&l==="User ID"?"User ID · date":l}</th>`).join("")+"</tr>"+
     (show.length?show.map(rowHtml).join("")
       :`<tr><td colspan="8" class="empty">No abnormal users ${n?"yet":"on this date"}.</td></tr>`);
   setTimeout(()=>document.querySelectorAll("tr.new").forEach(e=>e.classList.remove("new")),700);
   $("foot").textContent=timer
-    ?`Showing ${show.length} latest of ${fm(rev)} abnormal users · newest first`
-    :`Showing ${show.length} of ${fm(rev)} abnormal users · sorted by excess coin, then withdraw count`+(rev<n?` · replay paused at ${fm(rev)} of ${fm(n)}`:"");
+    ?`Showing ${show.length} latest of ${fm(rev)} abnormal ${unit} · newest first`
+    :`Showing ${show.length} of ${fm(rev)} abnormal ${unit} · sorted by excess coin, then withdraw count`+(rev<n?` · replay paused at ${fm(rev)} of ${fm(n)}`:"");
+}
+// Replay finished: raise the day's summary in Seatalk (server only allows it with --auto-seatalk)
+async function autoSend(){
+  if(!autoSeatalk||!data||data.range)return;
+  try{
+    const r=await fetch("/api/seatalk/send?date="+encodeURIComponent(data.date),{method:"POST",headers:{"X-CFD-Confirm":"1","X-CFD-Auto":"1"}});
+    const j=await r.json().catch(()=>({}));
+    showMsg(r.ok?(j.sent?"Replay finished: daily summary sent to Seatalk.":"Daily summary was already sent for this date."):(j.error||"Auto-send failed."),r.ok);
+  }catch(e){showMsg("Auto-send failed: "+e.message,false)}
 }
 function tick(){
   const n=order.length;
   const from=rev; rev=Math.min(n,rev+1);   // one abnormal user per tick
-  fresh=new Set(order.slice(from,rev).map(o=>o.user));
+  fresh=new Set(order.slice(from,rev).map(rk));
   clock();
-  if(rev>=n){setPlay(false);fresh=new Set();return}   // replay finished: stop and show the full day
+  if(rev>=n){setPlay(false);fresh=new Set();autoSend();return}   // replay finished: stop and show the full day
   render();
 }
 const PLAY='<svg viewBox="0 0 14 14"><path d="M2 1L13 7L2 13Z" fill="#fff"/></svg>Play', PAUSE='<svg viewBox="0 0 14 14"><rect x="2.5" y="1.5" width="3" height="11" rx="1" fill="#fff"/><rect x="8.5" y="1.5" width="3" height="11" rx="1" fill="#fff"/></svg>Pause';
@@ -245,11 +260,13 @@ $("tuneBtn").onclick=()=>$("tune").classList.toggle("on");
 $("speed").onchange=()=>{if(timer)setPlay(true)};
 $("rowsN").onchange=render;
 $("reset").onclick=()=>{setPlay(false);rev=order.length;fresh=new Set();render()};
-$("dateSel").onchange=async()=>{
+$("dateSel").onchange=$("dateEnd").onchange=async(e)=>{
+  if(e&&e.target===$("dateSel")&&$("dateSel").value>$("dateEnd").value)$("dateEnd").value=$("dateSel").value;
+  if(e&&e.target===$("dateEnd")&&$("dateEnd").value<$("dateSel").value)$("dateSel").value=$("dateEnd").value;
   setPlay(false);
-  try{await loadDay();render();setPlay(true)}catch(e){showErr("Could not load data: "+e.message)}
+  try{await loadDay();render();if(!data.range)setPlay(true)}catch(e){showErr("Could not load data: "+e.message)}
 };
-$("seatalkBtn").onclick=async()=>{
+$("seatalkBtn").onclick=async()=>{ if(data&&data.range){showMsg("Seatalk summaries are per day. Pick a single date to send.",false);return}
   if(!data)return;
   if(!confirm(`Send the ${data.date} fraud summary (${data.rows.length} abnormal users) to the Seatalk group?`))return;
   try{
@@ -275,8 +292,7 @@ function inline(el,text){
 }
 function renderAnswer(el,text){
   el.textContent="";let ul=null,box=el;
-  text.replace(//g,"").split("
-").forEach(raw=>{
+  text.replace(/\r/g,"").split("\n").forEach(raw=>{
     const line=raw.trim();if(!line){ul=null;return}
     if(/^recommended action:?/i.test(line)){
       box=document.createElement("div");box.className="rec";el.appendChild(box);ul=null;
@@ -303,7 +319,7 @@ function openChat(on){
 function setPick(on){chat.pick=on;document.body.classList.toggle("picking",on);$("pickBtn").classList.toggle("on",on);$("pickBtn").textContent=on?"Cancel pick":"Pick section"}
 function selectSection(el){
   const section=el.dataset.ask;
-  chat.sel={section,name:el.dataset.name||section,user:el.dataset.user||""};
+  chat.sel={section,name:(el.dataset.name||section)+(el.dataset.date?" ("+el.dataset.date+")":""),user:el.dataset.user||"",date:el.dataset.date||""};
   chatUi();$("q").focus();
 }
 async function askAi(question){
@@ -314,7 +330,7 @@ async function askAi(question){
   const wait=bubble("Thinking…","ai wait");
   try{
     const r=await fetch("/api/ask",{method:"POST",headers:{"Content-Type":"application/json","X-CFD-Confirm":"1"},
-      body:JSON.stringify({date:data.date,question,section:chat.sel?chat.sel.section:"",name:chat.sel?chat.sel.name:"",user:chat.sel?chat.sel.user:"",history:chat.hist.slice(-6)})});
+      body:JSON.stringify({date:data.date,start:data.range?data.range.start:"",row_date:chat.sel?chat.sel.date:"",question,section:chat.sel?chat.sel.section:"",name:chat.sel?chat.sel.name:"",user:chat.sel?chat.sel.user:"",history:chat.hist.slice(-6)})});
     const j=await r.json();
     if(!r.ok)throw new Error(j.error||("HTTP "+r.status));
     wait.className="bub ai";renderAnswer(wait,j.answer);

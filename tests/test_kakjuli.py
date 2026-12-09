@@ -127,3 +127,26 @@ class UiCodeTest(unittest.TestCase):
         mk = lambda codes: AbnormalCase(date(2026, 11, 15), "1", "whitebox", codes, 0, 0, 0, 0, "")
         self.assertEqual(_short_rules([mk("CLAIM_VS_REAL_VIEWING")]), ["R2"])
         self.assertEqual(_short_rules([mk("CLAIM_EXCEEDS_DURATION;CLAIM_VS_REAL_VIEWING")]), ["R2"])  # once
+
+
+class CoinScaleTest(unittest.TestCase):
+    def test_display_scale_multiplies_coin_columns_only(self):
+        from cfd.api import build_day
+        ud = [__import__("cfd.contract", fromlist=["UserDay"]).UserDay(
+            date(2026, 11, 15), "9", "ALL", 1, 3.0, 500, 200, 1, 0)]
+        case = whitebox.evaluate_all(ud, RULES)
+        base = build_day(date(2026, 11, 15), ud, case, RULES)
+        big = build_day(date(2026, 11, 15), ud, case, RULES, coin_scale=50)
+        self.assertEqual(big["kpis"]["abnormal_coins"], base["kpis"]["abnormal_coins"] * 50)
+        self.assertEqual(big["rows"][0]["coin"], 500 * 50)
+        self.assertEqual(big["rows"][0]["stay"], base["rows"][0]["stay"])      # minutes untouched
+        self.assertEqual(big["kpis"]["abnormal_users"], base["kpis"]["abnormal_users"])
+        self.assertEqual(big["coin_scale"], 50)
+
+    def test_seatalk_message_discloses_scale(self):
+        from cfd.alert import build_message
+        ud = [__import__("cfd.contract", fromlist=["UserDay"]).UserDay(
+            date(2026, 11, 15), "9", "ALL", 1, 3.0, 500, 0, 1, 0)]
+        cases = whitebox.evaluate_all(ud, RULES)
+        self.assertIn("demo scale x50", build_message(date(2026, 11, 15), cases, coin_scale=50))
+        self.assertNotIn("demo scale", build_message(date(2026, 11, 15), cases))

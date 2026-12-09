@@ -15,7 +15,7 @@ python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out
 python -m unittest discover -s tests -t .
 ```
 
-Everything at once (all datasets in `data/`, one dashboard): `python -m cfd.server`.
+Everything at once (all datasets in `data/`, one dashboard, AI blackbox when `OPENAI_API_KEY` is set): `python -m cfd.server`. Add `--demo` to also post each day's summary to Seatalk when a replay finishes.
 
 Kak Juli's tables (CSV exports in `data/kak_juli/`, git-ignored) run with `--format kakjuli --sample-pct 10`; see AGENTS.md for the hackathon scaling.
 
