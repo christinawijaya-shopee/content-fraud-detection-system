@@ -2,8 +2,8 @@
 
 Dry-run by default; nothing is sent unless `--send` is given.
 
-    python -m cfd.alert --input data/tisa_dummy --format tisa --date 2026-12-09
-    python -m cfd.alert --input data/tisa_dummy --format tisa --date 2026-12-09 --send
+    python -m cfd.alert --input data/claims_v1 --format claims --date 2026-12-09
+    python -m cfd.alert --input data/claims_v1 --format claims --date 2026-12-09 --send
 
 The message has no data label by default (the group is the team's hackathon group). To add
 a prefix such as "DUMMY DATA", set SEATALK_DATA_LABEL.
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--blackbox", choices=BLACKBOX_CHOICES, default="none")
     p.add_argument("--coin-scale", type=int, default=DEFAULT_COIN_SCALE, help="demo display scale for coin amounts (1 = real)")
-    p.add_argument("--sample-pct", type=float, default=1, help="kakjuli/all formats: keep this %% of Kak Juli's users")
+    p.add_argument("--sample-pct", type=float, default=1, help="viewing/all formats: keep this %% of the blackbox team's users")
     p.add_argument("--date", help="YYYY-MM-DD; default: the latest date in the data")
     p.add_argument("--send", action="store_true", help="actually send (otherwise dry run)")
     args = p.parse_args(argv)

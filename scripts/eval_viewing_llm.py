@@ -1,11 +1,11 @@
-"""Test the LLM blackbox on Kak Juli's data for ONE date (calls the OpenAI API, costs tokens).
+"""Test the LLM blackbox on the blackbox team's data for ONE date (calls the OpenAI API, costs tokens).
 
 Two views, labels used only here for scoring:
-  A "blind"  Kak Juli's the real-viewing rule switched off, so the model sees every claimer and must find fraud
+  A "blind"  the real-viewing rule switched off, so the model sees every claimer and must find fraud
              from the KB and the real-viewing columns alone.
   B "after"  the real-viewing rule on (the real setup): the model only sees rows the rules passed, so it can only
              add flags; any fraud it finds is extra, any normal user it flags is a false positive.
-  python scripts/eval_kakjuli_llm.py --date 2026-11-18 --sample-pct 2
+  python scripts/eval_viewing_llm.py --date 2026-11-18 --sample-pct 2
 """
 from __future__ import annotations
 
@@ -20,12 +20,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cfd import viewing  # noqa: E402
 from cfd.config import load_cycle_rules  # noqa: E402
 from cfd.llm_blackbox import LLMBlackbox  # noqa: E402
-from cfd.loaders import KAKJULI_FILES, load_kakjuli  # noqa: E402
+from cfd.loaders import VIEWING_FILES, load_viewing  # noqa: E402
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--dir", type=Path, default=Path("data/kak_juli"))
+    p.add_argument("--dir", type=Path, default=Path("data/viewing_full"))
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--date", default="2026-11-18")
     p.add_argument("--sample-pct", type=float, default=2)
@@ -35,10 +35,10 @@ def main() -> None:
     p.add_argument("--model", default="", help="override BLACKBOX_MODEL")
     a = p.parse_args()
     rules = load_cycle_rules(a.rules)
-    uds = load_kakjuli(a.dir, rules, a.sample_pct)
+    uds = load_viewing(a.dir, rules, a.sample_pct)
     day = date.fromisoformat(a.date)
     persona, label = {}, {}
-    with open(a.dir / KAKJULI_FILES[0], newline="", encoding="utf-8-sig") as fh:
+    with open(a.dir / VIEWING_FILES[0], newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
             if r["grass_date"] == a.date:
                 persona[r["user_id"].strip()] = r["persona"]

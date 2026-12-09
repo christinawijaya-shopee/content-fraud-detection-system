@@ -1,112 +1,118 @@
 # Coin Fraud Alert (TAXI in CFD)
 
-Content Fraud Detection System for the Shopee ID BI Hackathon. It finds abnormal Watch & Earn coin claims per user per day and shows them on a dashboard, with a daily Seatalk summary.
+**Catch abnormal Watch & Earn coin claims every day, before the loss grows.**
+Built for the Shopee ID BI Hackathon.
 
-> **Everything here runs on dummy data.** There is no connection to real data, and no number is a real fraud result. Coin amounts on the dashboard and in the Seatalk message are shown at a **demo scale** (x50 by default) so the dummy impact reads realistically; the page and the message say so.
+> **Everything here runs on dummy data.** No real user data is used, and no number is a real fraud result. Coin amounts on the dashboard and in the Seatalk message are shown at a **demo scale** (x50) so the impact is readable; the page and the message say so.
 
-## Quick start
+## The problem
 
-Python 3 standard library only, no installs. From this folder:
+Watch & Earn pays coins for watching short drama. Some users claim coins without really watching, finishing cycles in minutes or claiming far more than a cycle allows. Each case is direct loss (one past coin case cost about 6M), and fraud that nobody wrote a rule for keeps growing into later losses through programs.
+
+## What we built
+
+A daily fraud check with two layers, one dashboard and one Seatalk alert:
+
+| Layer | What it does | Why |
+| --- | --- | --- |
+| **Whitebox rules** | Deterministic checks of each user's claims against a cycle table you can edit as a CSV | Catches known abuse, always explainable, and adapts when the reward rules change |
+| **AI blackbox** | An OpenAI model applies the fraud patterns found in our Data Studio v5 analysis to new data | Catches abuse that no rule describes yet, and says why in plain language |
+
+Every flagged user shows **why** they were flagged, and the dashboard has an **Ask AI** helper that explains any card, row or rule in plain words.
+
+## 2-minute tour (for judges)
 
 ```powershell
 python -m cfd.server
 ```
 
-Open http://127.0.0.1:8000/. This loads all the dummy data at once (70 days, 2026-10-01 to 2026-12-09) and turns on the AI blackbox when `OPENAI_API_KEY` is set in `.env` (see `.env.example`). Seatalk sending stays **off**.
+Open http://127.0.0.1:8000/ (Python 3 only, nothing to install).
 
-```powershell
-python -m cfd.server --demo
-```
+1. **It replays a day live.** Abnormal users appear one at a time, newest on top, and the cards (abnormal users, abnormal coins, coins already withdrawn) grow as it plays. Pick any of 70 days, or a *From / to* range for cumulative totals.
+2. **Click any row** for *Why flagged*: the rule in plain words, or the AI's reasons with the user's numbers next to what is typical.
+3. **Pick a section in Ask AI** (bottom right), such as a card or a row, and ask "what does this mean?" or "what should we do?".
+4. **Settings** filters rule-based vs blackbox flags and sets the replay speed.
+5. **The Seatalk alert:** `python -m cfd.server --demo` also posts the day's summary to the team group when a replay finishes.
 
-Same, plus Seatalk: the send button is enabled and each day's summary is posted to the Seatalk group when its replay finishes (once per date per run, at most one send a minute). Do not use it on a link others can open.
+## The rules
 
-Useful flags: `--port`, `--blackbox none|dummy|llm`, `--coin-scale 1` (show measured values), `--sample-pct N` (share of Kak Juli's users), `--no-assistant`. Run `python -m cfd.server --help` for all of them.
+Cycle minutes and coins are cumulative: cycle 1 = 5 min / 400 coins, cycle 2 = 20 min / 50,400 coins, cycle 3 = 65 min / 125,400 coins, cycle 4 = 165 min / 225,400 coins.
 
-Tests: `python -m unittest discover -s tests -t .`
+| Shown as | Fires when |
+| --- | --- |
+| **R1** | Coins claimed are above the maximum for the cycle reached |
+| **R2** | Coins claimed are above the maximum the watch time unlocks, or claimed time, cycles or coins are far above the user's real viewing |
+| **R3** | More than one successful drama withdraw in a day |
+| **R4** | The cycle reached does not exist in the rule table |
+| **R5** | The cycle reached is higher than the watch time unlocks (for example cycle 5 after 1 minute) |
+| **ML** | The AI blackbox flagged it. A suggestion for an analyst to check, not proof |
+
+To change a rule, edit `config/cycle_rules.csv`; no code change. Rules can have effective dates and per-segment values, and an invalid table is rejected before anything runs.
+
+## How well does it work?
+
+All results are on dummy data with curated labels, so they show that the logic works, not production accuracy.
+
+| Check | Result |
+| --- | --- |
+| Whitebox vs the dataset answer keys (two packages) | Matches on all 38,111 and all 74,864 user-days, 0 mismatches |
+| Whitebox + real-viewing rule on the viewing dataset (10% sample) | 100% of labelled fraud caught, about 94.7% of flags correct |
+| AI blackbox, blind test with the viewing rule switched off (1 day, 2% sample) | 274 of 323 labelled fraud caught (about 85%) with 3 false positives |
+
+The AI blackbox can vary between runs and can be wrong, which is why it only adds suggestions and never changes what the rules decided. Known weak spot: small claims from users with no viewing record look the same as some normal users.
 
 ## How it works
 
-Two detectors feed one output:
+```
+claims dummy tables ─┐
+viewing dummy tables ─┼─► load + merge ─► whitebox rules ─┐
+generated demo data  ─┘                                    ├─► flagged users ─► dashboard
+                                          AI blackbox ─────┘                 └► Seatalk summary
+                                       (only users the rules passed)
+```
 
-- **Whitebox** (`cfd/whitebox.py`, `cfd/viewing.py`): deterministic rules driven by the cycle table in `config/cycle_rules.csv`.
-- **Blackbox** (`cfd/llm_blackbox.py`): an OpenAI model that applies the fraud patterns in `config/blackbox_kb.md` (distilled from Kak Juli's Data Studio v5 analysis) to new data. It only looks at user-days the whitebox passed, so it adds suggestions and never changes the rules' results.
+- **Data:** 70 days (2026-10-01 to 2026-12-09), about 120,000 user-days, from three dummy sources merged into one data set: two packages of claims tables (`data/claims_v1`, `data/claims_v2`) and a sample of the viewing tables (`data/viewing_sample`). The viewing tables add real short-drama viewing minutes, scaled to our cycle table for the hackathon. A user flagged by several rules or by both layers counts once.
+- **Privacy of the AI step:** only anonymised numeric features are sent, with row numbers in place of user ids. Results are cached per date, and a call cap stops runaway cost.
+- **Safety:** nothing is sent to Seatalk unless you start the server with `--demo`, and it sends at most once per date per run.
 
-A user flagged by several rules, or by both detectors, counts once.
-
-### Whitebox rules
-
-| Shown as | Rule | Meaning |
-| --- | --- | --- |
-| R1 | `CLAIM_EXCEEDS_CYCLE` | Coins claimed > cumulative max coin of the cycle reached |
-| R2 | `CLAIM_EXCEEDS_DURATION` | Coins claimed > cumulative max coin the watch time unlocks |
-| R2 | `CLAIM_VS_REAL_VIEWING` | Claimed minutes, cycles or coins far above the user's real viewing (Kak Juli's four checks; needs real-viewing data). A separate rule in the logic, shown as R2 for now |
-| R3 | `WITHDRAW_COUNT_GT_1` | More than one successful drama withdraw in a day |
-| R4 | `CYCLE_EXCEEDS_DEFINED` | Cycle reached is not in the rule table |
-| R5 | `CYCLE_DURATION_MISMATCH` | Cycle reached is higher than the watch time unlocks |
-| ML | blackbox | Flagged by the AI blackbox. A suggestion for an analyst to check, not proof |
-
-Exact definitions are in the docstrings of `cfd/whitebox.py` and `cfd/viewing.py`. Cycle minutes and coins are cumulative: 5 / 20 / 65 / 165 minutes and 400 / 50,400 / 125,400 / 225,400 coins.
-
-**Abnormal coins** = coins claimed above the lower of the cycle and watch-time allowances; for the real-viewing rule, coins claimed times the share of claimed minutes with no real viewing. 1 coin = Rp 1.
-
-### Changing the cycle rules
-
-Edit `config/cycle_rules.csv`. To change a rule from a date onward, set `effective_to` on the old rows and add new rows with a new `effective_from`. Add a `segment` value for per-segment rules; `ALL` is the fallback. Invalid tables (cycle gaps, non-increasing durations) are rejected and nothing runs.
-
-## Data
-
-`python -m cfd.server` uses `--format all`, which merges these parts of `data/`:
-
-| Folder | What | Notes |
-| --- | --- | --- |
-| `tisa_dummy/` | Tisa's dummy tables v1, 30 days | Our rules match her answer key on every row |
-| `tisa_dummy_v2/` | Tisa's dummy tables v2, 40 days | Includes "probe" fraudsters just over the limit; matches her key on every row |
-| `kak_juli_sample/` | 1% sample of Kak Juli's tables | Used when the full export `kak_juli/` (about 93 MB, git-ignored) is absent |
-
-Kak Juli's tables are scaled for the hackathon: cycles are derived from her claimed minutes using our cycle table (0 to 4), and coins are capped at our limits. Fraud on that data is caught by the real-viewing rule. See `AGENTS.md` for the exact mapping and results. A (date, user) pair must be unique across parts.
-
-Other formats: `--format csv` (one row per user-day, `cfd/contract.py`), `--format tisa` (one Tisa directory), `--format kakjuli` (Kak Juli's directory). `scripts/make_dummy_data.py` creates the small generated CSV, and `scripts/make_kakjuli_sample.py` rebuilds the committed sample from the full export.
-
-## Dashboard
-
-The page (`web/index.html`, Viana's design) talks to a small JSON API (`/api/dates`, `/api/day`, `/api/range`, `/api/status`).
-
-- **Replay (demo mode):** *Play* replays the selected date's abnormal users one at a time, as if they arrived live. It starts automatically once a day is ready. KPIs grow with the replay.
-- **Date range:** From and to pickers show cumulative totals for the selected period.
-- **Settings:** speed, the *Show* filter (all, rule-based only, blackbox only) and rows shown (default All). *Reset replay* shows the full day.
-- **Why flagged:** click a row to see the rule text, or the model's reasons for ML rows.
-- **AI blackbox loading:** a taxi animation shows while the AI runs for a date. The first time a date is opened it can take a minute or two; results are cached in `cache/`.
-- **Ask AI:** a chat panel with a section picker that explains terms and rows, and suggests a recommended action. Needs `OPENAI_API_KEY`; turn off with `--no-assistant`.
-- **Send to Seatalk:** only with `--allow-seatalk-send` or `--demo`.
-
-KPIs: *Active earners* = users with coins claimed > 0. *Abnormal coins* = excess over the allowance. *Withdrawn by abnormal user* = per user, the smaller of coins withdrawn and the excess.
-
-## Seatalk
-
-`python -m cfd.alert --input data --format all --date 2026-12-09` prints the day's summary as a dry run; add `--send` to post it. The webhook, signing secret and data label come from `.env`. The message ends with a dashboard link placeholder: set `DASHBOARD_URL` in `cfd/report.py` after deploying.
-
-## AI blackbox
-
-`--blackbox llm` (the default when a key is set) sends only anonymised numeric features to the OpenAI API, with row ids in place of user ids. It costs tokens per new date and is capped by `LLM_MAX_CALLS`. The model defaults to `gpt-5.4` (`BLACKBOX_MODEL`).
-
-Blind test on Kak Juli's data (her rules switched off, one day, 2% sample): about 85% of labelled fraud caught with 3 false positives. The labels come from a curated generator and LLM output can vary between runs, so this is not production accuracy. Run it with `python scripts/eval_kakjuli_llm.py` (costs tokens).
-
-## Deploy (live server)
-
-To serve beyond your own machine:
+## Run it
 
 ```powershell
-$env:CFD_ACCESS_PASSWORD = "..."   # required with --host 0.0.0.0; browsers ask for it (any user name)
-$env:OPENAI_API_KEY = "..."        # optional: AI blackbox and Ask AI
+python -m cfd.server            # everything, AI blackbox on when OPENAI_API_KEY is set in .env
+python -m cfd.server --demo     # plus the Seatalk send button and the end-of-replay summary
+python -m unittest discover -s tests -t .     # 99 tests
+```
+
+Useful flags: `--port`, `--blackbox none|dummy|llm`, `--coin-scale 1` (show measured values), `--no-assistant`. Copy `.env.example` to `.env` and add your own keys; `.env` is never committed.
+
+The first time a date is opened with the AI blackbox on, it takes a minute or two (a taxi shows while it runs); after that it is instant.
+
+## Deploy
+
+To serve beyond one machine, set a password and bind to all addresses:
+
+```powershell
+$env:CFD_ACCESS_PASSWORD = "..."      # required with --host 0.0.0.0
 python -m cfd.server --host 0.0.0.0 --port 8000
 ```
 
-Or with Docker (not tested yet): see the `Dockerfile`.
+A `Dockerfile` is included (not yet tested). Keep Seatalk sending off on any link others can open. Secrets come from environment variables, and `cache/` should persist between restarts.
 
-- Secrets come from environment variables on the host; `.env` is never copied into the image.
-- Mount `cache/` as a volume so AI results survive restarts.
-- Keep Seatalk sending off (no `--demo`) on a link others can open.
+## Limits we want you to know
 
-## Project notes
+- Dummy data only; the cycle table is a hackathon configuration, not verified against production rewards.
+- The dashboard replays recorded days as if live; there is no real-time feed.
+- The AI blackbox is a language model reading numbers, not a trained model. Treat its flags as leads.
+- Coin amounts are scaled for display (x50). `--coin-scale 1` shows the measured values.
 
-`AGENTS.md` has the architecture, data contract, decisions, test commands and open items for the team.
+## Repo map
+
+| Path | What |
+| --- | --- |
+| `cfd/` | The app: rules (`whitebox.py`, `viewing.py`), AI blackbox, loaders, API, server, Seatalk |
+| `web/index.html` | The dashboard (single file, no build step) |
+| `config/` | Cycle rule table and the AI's knowledge base |
+| `data/` | Dummy datasets |
+| `scripts/` | Data generators and evaluation scripts |
+| `tests/` | 99 unit tests |
+| `AGENTS.md` | Architecture, data contract, decisions and open items for the team |

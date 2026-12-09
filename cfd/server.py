@@ -307,7 +307,7 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Serve the coin fraud dashboard.")
     p.add_argument("--input", type=Path, default=Path("data"), help="default: the data/ folder with every dataset (--format all)")
     p.add_argument("--format", choices=FORMATS, default="all", help="input format (see cfd/loaders.py); default all = every dataset in data/")
-    p.add_argument("--sample-pct", type=float, default=1, help="kakjuli/all formats: keep this %% of Kak Juli's 1M-row users (default 1, about the size of Tisa's days)")
+    p.add_argument("--sample-pct", type=float, default=1, help="viewing/all formats: keep this %% of the blackbox team's 1M-row users (default 1, about the size of the whitebox team's days)")
     p.add_argument("--coin-scale", type=int, default=DEFAULT_COIN_SCALE, help="DEMO ONLY: multiply displayed coin amounts so the dummy impact looks realistic (default %d; 1 = as measured)" % DEFAULT_COIN_SCALE)
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 8000))

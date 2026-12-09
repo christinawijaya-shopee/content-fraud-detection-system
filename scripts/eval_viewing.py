@@ -1,6 +1,6 @@
-"""Check our flags against Kak Juli's is_fraud_label (evaluation only; labels never reach scoring).
+"""Check our flags against the blackbox team's is_fraud_label (evaluation only; labels never reach scoring).
 
-  python scripts/eval_kakjuli.py --dir data/kak_juli [--sample-pct 10]
+  python scripts/eval_viewing.py --dir data/viewing_full [--sample-pct 10]
 Prints per-persona flagged counts and overall precision/recall for the whitebox (incl. the real-viewing rule).
 """
 from __future__ import annotations
@@ -14,21 +14,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cfd import whitebox  # noqa: E402
 from cfd.config import load_cycle_rules  # noqa: E402
-from cfd.loaders import KAKJULI_FILES, _kept, load_kakjuli  # noqa: E402
+from cfd.loaders import VIEWING_FILES, _kept, load_viewing  # noqa: E402
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--dir", type=Path, default=Path("data/kak_juli"))
+    p.add_argument("--dir", type=Path, default=Path("data/viewing_full"))
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--sample-pct", type=float, default=100)
     a = p.parse_args()
     rules = load_cycle_rules(a.rules)
-    uds = load_kakjuli(a.dir, rules, a.sample_pct)
+    uds = load_viewing(a.dir, rules, a.sample_pct)
     flagged = {(c.grass_date.isoformat(), c.user_id): c for c in whitebox.evaluate_all(uds, rules)}
     total, fraud, tp = Counter(), Counter(), Counter()
     by_rule = defaultdict(Counter)
-    with open(a.dir / KAKJULI_FILES[0], newline="", encoding="utf-8-sig") as fh:
+    with open(a.dir / VIEWING_FILES[0], newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
             if not _kept(r["user_id"].strip(), a.sample_pct):
                 continue

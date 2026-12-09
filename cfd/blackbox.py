@@ -1,4 +1,4 @@
-"""Blackbox detector interface (owner: Kak Juli).
+"""Blackbox detector interface (owner: the blackbox team).
 
 The model learns fraud patterns the whitebox rules do not cover. Plug in any
 implementation of `BlackboxDetector`; the pipeline only needs AbnormalCase rows

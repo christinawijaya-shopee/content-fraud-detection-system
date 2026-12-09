@@ -1,6 +1,6 @@
 # Blackbox knowledge base (sent to the model as context)
 
-Distilled from Kak Juli's "Short Drama Watch Task Reward Fraud Pattern" notes (analysis of real November 2026 data).
+Distilled from the blackbox team's "Short Drama Watch Task Reward Fraud Pattern" notes (analysis of real November 2026 data).
 Edit this file to change what the blackbox knows. It is sent to the OpenAI API, so keep it free of internal table
 names, real user ids and exact real counts. Only ratios and patterns belong here.
 

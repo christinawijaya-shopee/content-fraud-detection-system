@@ -1,20 +1,20 @@
-"""Viewing-vs-claim rules (owner: Kak Juli). Compare what a user CLAIMED with their REAL
+"""Viewing-vs-claim rules (owner: the blackbox team). Compare what a user CLAIMED with their REAL
 Short Drama (SD) viewing that day (`mkt_fraud_sd_dummy_sd_user_1d.wt_min_1d`).
 
-Thresholds are Kak Juli's candidate rules r1-r4, applied on her RAW values:
+Thresholds are the blackbox team's candidate rules r1-r4, applied on the RAW values:
   claim_min   = drama_watch_duration_min_1d  (UserDay.watch_duration_min, unchanged)
   circles     = finish_circle_cnt_drama_task_1d before our 1-4 scaling (UserDay.raw_cycles)
   claim_amt   = drama_watch_reward_claimed_amt_1d before our coin scaling (UserDay.raw_coins)
-  sd_min      = real SD minutes; a missing SD row counts as 0 (her query's COALESCE)
+  sd_min      = real SD minutes; a missing SD row counts as 0 (its query's COALESCE)
 
-ONE rule, CLAIM_VS_REAL_VIEWING (shown as R2 in the UI), which fires when ANY of her four tests matches
+ONE rule, CLAIM_VS_REAL_VIEWING (shown as R2 in the UI), which fires when ANY of its four tests matches
 (the detail text names the tests that matched):
   no real viewing       sd_min = 0
   claimed time          claim_min >= 10 and sd_min < 0.2 * claim_min
   many cycles           circles >= 20 and sd_min < 10
   many coins            claim_amt >= 1000 and sd_min < 5
 
-Only runs when the input provides `sd_watch_min` (kakjuli format); other formats skip it.
+Only runs when the input provides `sd_watch_min` (viewing format); other formats skip it.
 Abnormal coins for the real-viewing rule = coins claimed x share of claimed minutes with no real
 viewing = coins_claimed x max(0, 1 - sd_min / claim_min). No real viewing therefore reports all coins.
 """

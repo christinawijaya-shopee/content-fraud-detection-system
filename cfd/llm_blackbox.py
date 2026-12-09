@@ -218,7 +218,7 @@ class LLMBlackbox:
                 continue  # the rules already flagged it; the blackbox looks for what they miss
             if has_scroll:
                 row = {**row, "scroll_depth": u.scroll_depth}
-            if u.sd_watch_min is not None:  # real short drama viewing (kakjuli format)
+            if u.sd_watch_min is not None:  # real short drama viewing (viewing format)
                 row = {**row, "real_sd_min": _num(u.sd_watch_min),
                        "real_vs_stay": _num(u.sd_watch_min / u.watch_duration_min) if u.watch_duration_min > 0 else None}
             examined.append(u)
@@ -355,7 +355,7 @@ class LLMBlackbox:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the LLM blackbox for one date and, if Tisa's answer key is present, report how it compares."""
+    """Run the LLM blackbox for one date and, if the whitebox team's answer key is present, report how it compares."""
     from .config import load_cycle_rules
     from .loaders import FORMATS, load_input
 
@@ -375,7 +375,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{day}: examined {len(examined)} user-days that passed the rules, flagged {len(cases)}"
           f" | API calls {bb.calls}, tokens {bb.tokens} (0 calls = served from cache) | model {bb.model}")
 
-    key_file = args.input / "dummy_sd_expected_result.csv" if args.format == "tisa" else None
+    key_file = args.input / "dummy_sd_expected_result.csv" if args.format == "claims" else None
     if key_file and key_file.is_file():
         import csv
         prof = {(r["grass_date"], r["user_id"]): r["user_profile"] for r in csv.DictReader(open(key_file, encoding="utf-8"))}
@@ -385,7 +385,7 @@ def main(argv: list[str] | None = None) -> None:
             kind = prof.get((day.isoformat(), u.user_id), "?")
             by_all[kind] += 1
             by_flag[kind] += u.user_id in flagged
-        print("Compared with Tisa's curated profile labels (dummy labels, not ground truth):")
+        print("Compared with the whitebox team's curated profile labels (dummy labels, not ground truth):")
         for kind in sorted(by_all):
             print(f"  {kind:20s} flagged {by_flag[kind]:4d} of {by_all[kind]:4d} examined")
     for c in cases[:5]:

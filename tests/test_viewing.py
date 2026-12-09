@@ -7,25 +7,25 @@ from pathlib import Path
 from cfd import whitebox
 from cfd.config import load_cycle_rules
 from cfd.contract import DataError
-from cfd.loaders import KAKJULI_FILES, load_input
+from cfd.loaders import VIEWING_FILES, load_input
 
 RULES = load_cycle_rules(Path("config/cycle_rules.csv"))
 
 
 def _write(d: Path, reward, sd):
-    with open(d / KAKJULI_FILES[0], "w", newline="", encoding="utf-8-sig") as fh:
+    with open(d / VIEWING_FILES[0], "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(["grass_date", "user_id", "persona", "is_fraud_label",
                     "finish_circle_cnt_drama_task_1d", "drama_watch_duration_min_1d",
                     "drama_watch_reward_claimed_amt_1d"])
         w.writerows(reward)
-    with open(d / KAKJULI_FILES[1], "w", newline="", encoding="utf-8-sig") as fh:
+    with open(d / VIEWING_FILES[1], "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(["grass_date", "user_id", "wt_min_1d", "vv_1d", "is_15s_sd_viewer_1d"])
         w.writerows(sd)
 
 
-class KakJuliTest(unittest.TestCase):
+class ViewingTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.d = Path(self.tmp.name)
@@ -36,7 +36,7 @@ class KakJuliTest(unittest.TestCase):
             ("2026-11-15", "4", "Normal, light", 0, 3, 3, 90),           # under 5 min
         ], [("2026-11-15", "1", 50.0, 55, 1), ("2026-11-15", "3", 0.5, 1, 1),
             ("2026-11-15", "4", 4.0, 4, 1)])
-        self.uds = {u.user_id: u for u in load_input(self.d, "kakjuli", RULES)}
+        self.uds = {u.user_id: u for u in load_input(self.d, "viewing", RULES)}
         self.cases = {c.user_id: c for c in whitebox.evaluate_all(list(self.uds.values()), RULES)}
 
     def tearDown(self):
@@ -72,15 +72,15 @@ class KakJuliTest(unittest.TestCase):
                              for f in type(self.uds["1"]).__slots__))
 
     def test_sampling_is_deterministic_and_consistent(self):
-        a = load_input(self.d, "kakjuli", RULES, sample_pct=50)
-        b = load_input(self.d, "kakjuli", RULES, sample_pct=50)
+        a = load_input(self.d, "viewing", RULES, sample_pct=50)
+        b = load_input(self.d, "viewing", RULES, sample_pct=50)
         self.assertEqual([u.user_id for u in a], [u.user_id for u in b])
 
     def test_needs_ruleset_and_valid_sample(self):
         with self.assertRaises(DataError):
-            load_input(self.d, "kakjuli")
+            load_input(self.d, "viewing")
         with self.assertRaises(DataError):
-            load_input(self.d, "kakjuli", RULES, sample_pct=0)
+            load_input(self.d, "viewing", RULES, sample_pct=0)
 
 
 if __name__ == "__main__":
@@ -91,7 +91,7 @@ class CombinedTest(unittest.TestCase):
     def test_load_all_merges_parts_without_collisions(self):
         from cfd.loaders import load_all
         root = Path("data")
-        if not (root / "tisa_dummy").is_dir():
+        if not (root / "claims_v1").is_dir():
             self.skipTest("data/ parts not present")
         uds = load_all(root, RULES, sample_pct=1)
         self.assertEqual([u.grass_date for u in uds], sorted(u.grass_date for u in uds))
@@ -105,10 +105,10 @@ class CombinedTest(unittest.TestCase):
     def test_load_all_rejects_a_user_day_in_two_parts(self):
         from cfd.loaders import load_all
         with tempfile.TemporaryDirectory() as d:
-            for sub in ("tisa_dummy", "tisa_dummy_v2"):
+            for sub in ("claims_v1", "claims_v2"):
                 p = Path(d) / sub
                 p.mkdir()
-                pre = "dummy_sd_" if sub == "tisa_dummy" else "dummy_sd_v2_"
+                pre = "dummy_sd_" if sub == "claims_v1" else "dummy_sd_v2_"
                 (p / f"{pre}reward_user_1d.csv").write_text(
                     "grass_date,user_id,drama_watch_reward_claimed_amt_1d,finish_circle_cnt_drama_task_1d,drama_withdraw_amt_1d\n"
                     "2026-11-08,5,400,1,0\n")
@@ -153,17 +153,17 @@ class CoinScaleTest(unittest.TestCase):
 
 
 class SampleFallbackTest(unittest.TestCase):
-    SAMPLE = Path("data/kak_juli_sample")
+    SAMPLE = Path("data/viewing_sample")
 
-    @unittest.skipUnless((SAMPLE / KAKJULI_FILES[0]).is_file(), "committed sample not present")
+    @unittest.skipUnless((SAMPLE / VIEWING_FILES[0]).is_file(), "committed sample not present")
     def test_all_falls_back_to_the_committed_sample_and_matches_the_full_export(self):
         import shutil
-        from cfd.loaders import load_all, load_kakjuli
+        from cfd.loaders import load_all, load_viewing
         with tempfile.TemporaryDirectory() as d:
-            shutil.copytree(self.SAMPLE, Path(d) / "kak_juli_sample")
+            shutil.copytree(self.SAMPLE, Path(d) / "viewing_sample")
             uds = load_all(d, RULES, sample_pct=1)
         self.assertEqual(len(uds), 10109)
-        full = Path("data/kak_juli")
-        if (full / KAKJULI_FILES[0]).is_file():
+        full = Path("data/viewing_full")
+        if (full / VIEWING_FILES[0]).is_file():
             self.assertEqual(sorted(u.user_id + str(u.grass_date) for u in uds),
-                             sorted(u.user_id + str(u.grass_date) for u in load_kakjuli(full, RULES, 1)))
+                             sorted(u.user_id + str(u.grass_date) for u in load_viewing(full, RULES, 1)))
