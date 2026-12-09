@@ -163,7 +163,9 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 | `withdraw_count` | count of account records per user and day with `opt_type = 3` AND `state = 3` AND `drama_reward_withdraw_amount > 0` (successful drama withdraws, Tisa's definition). A plain `count(*)` is wrong: on Tisa's data it flags 6,253 rows that her answer key calls normal, because failed withdraws, withdraws without drama coins and other `opt_type` values are counted too. Her source is still a proposal, not confirmed. |
 | `scroll_depth` | no source named yet; used only by the blackbox (Kak Juli) |
 
-## Kak Juli's tables (`data/kak_juli/`, git-ignored, ~93 MB)
+## Kak Juli's tables (`data/kak_juli/`, git-ignored, ~93 MB; committed 1% sample in `data/kak_juli_sample/`, ~1 MB)
+
+`--format all` uses the full export when `data/kak_juli/` exists and falls back to the committed 1% sample (`scripts/make_kakjuli_sample.py`, same users as the loader's 1% hash, so results are identical at the default `--sample-pct 1`). Anyone cloning the repo gets Kak Juli's data without the big files.
 
 `dev_idecbi_mkt.mkt_fraud_sd_dummy_reward_1d` and `..._sd_user_1d`, exported to CSV (1,000,000 reward rows, 935,000 SD rows; 7 days 2026-11-15..21; 105,000 labelled fraud). Query them only read-only via `di scheduler adhoc-task read-submit` (project `idecbi_mkt`, region SG). Use `--format kakjuli [--sample-pct N]`.
 - Her cycles equal her claimed minutes by construction (generator copies one from the other), and her coin rates (~30/cycle normal, ~54 fraud) are generator assumptions, unconfirmed with the task design.

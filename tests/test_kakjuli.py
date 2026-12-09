@@ -150,3 +150,20 @@ class CoinScaleTest(unittest.TestCase):
         cases = whitebox.evaluate_all(ud, RULES)
         self.assertIn("demo scale x50", build_message(date(2026, 11, 15), cases, coin_scale=50))
         self.assertNotIn("demo scale", build_message(date(2026, 11, 15), cases))
+
+
+class SampleFallbackTest(unittest.TestCase):
+    SAMPLE = Path("data/kak_juli_sample")
+
+    @unittest.skipUnless((SAMPLE / KAKJULI_FILES[0]).is_file(), "committed sample not present")
+    def test_all_falls_back_to_the_committed_sample_and_matches_the_full_export(self):
+        import shutil
+        from cfd.loaders import load_all, load_kakjuli
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(self.SAMPLE, Path(d) / "kak_juli_sample")
+            uds = load_all(d, RULES, sample_pct=1)
+        self.assertEqual(len(uds), 10109)
+        full = Path("data/kak_juli")
+        if (full / KAKJULI_FILES[0]).is_file():
+            self.assertEqual(sorted(u.user_id + str(u.grass_date) for u in uds),
+                             sorted(u.user_id + str(u.grass_date) for u in load_kakjuli(full, RULES, 1)))

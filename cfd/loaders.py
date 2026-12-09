@@ -54,6 +54,7 @@ from .contract import DataError, UserDay, load_user_days
 
 FORMATS = ("csv", "tisa", "kakjuli", "all")
 ALL_PARTS = (("tisa_dummy", "tisa"), ("tisa_dummy_v2", "tisa"), ("kak_juli", "kakjuli"))
+KAKJULI_SAMPLE_DIR = "kak_juli_sample"  # committed 1% sample, used when the full (git-ignored) export is absent
 KAKJULI_FILES = ("mkt_fraud_sd_dummy_reward_1d.csv", "mkt_fraud_sd_dummy_sd_user_1d.csv")
 NORMAL_MAX_COINS_PER_CYCLE = 33
 TISA_FILES = (
@@ -69,6 +70,16 @@ _STAY_COLS = ("grass_date", "user_id", "wt_min_1d")
 _ACCOUNT_COLS = ("user_id", "grass_date", "opt_type", "state", "drama_reward_withdraw_amount")
 
 
+def _all_parts(root: Path):
+    """The parts of the `all` format that exist; the full Kak Juli export wins over its 1% sample."""
+    for sub, fmt in ALL_PARTS:
+        d = root / sub
+        if sub == "kak_juli" and not d.is_dir():
+            d = root / KAKJULI_SAMPLE_DIR
+        if d.is_dir():
+            yield d, fmt
+
+
 def source_paths(path: str | Path, fmt: str) -> list[Path]:
     """Files whose changes should trigger a reload."""
     path = Path(path)
@@ -79,7 +90,7 @@ def source_paths(path: str | Path, fmt: str) -> list[Path]:
     if fmt == "kakjuli":
         return [path / name for name in KAKJULI_FILES]
     if fmt == "all":
-        return [p for sub, f in ALL_PARTS if (path / sub).is_dir() for p in source_paths(path / sub, f)]
+        return [p for d, f in _all_parts(path) for p in source_paths(d, f)]
     raise DataError(f"unknown input format {fmt!r}; expected one of {FORMATS}")
 
 
@@ -219,11 +230,8 @@ def load_all(root: str | Path, ruleset, sample_pct: float = 100) -> list[UserDay
     root = Path(root)
     out: list[UserDay] = []
     found = []
-    for sub, fmt in ALL_PARTS:
-        d = root / sub
-        if not d.is_dir():
-            continue
-        found.append(sub)
+    for d, fmt in _all_parts(root):
+        found.append(d.name)
         out += load_kakjuli(d, ruleset, sample_pct) if fmt == "kakjuli" else load_tisa(d)
     if not found:
         raise DataError(f"no data parts found under {root}; expected one of {[s for s, _ in ALL_PARTS]}")

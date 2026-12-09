@@ -70,5 +70,5 @@ python -m cfd.server --host 0.0.0.0 --port 8000        # add --demo to let it po
 Or with Docker (not tested yet): see the `Dockerfile` at the top of the repo. Notes:
 - Secrets come from environment variables on the host; `.env` is never copied into the image.
 - Mount `cache/` as a volume so AI results survive restarts (otherwise each date is re-run).
-- `data/kak_juli/` is git-ignored, so an image built from a fresh checkout has only Tisa's data; build from a folder that contains it, or copy a 1% sample.
+- `data/kak_juli/` (full, 93 MB) is git-ignored, but a 1% sample is committed in `data/kak_juli_sample/` and used automatically, so a fresh checkout or image already has Kak Juli's data at the default settings.
 - Do not use `--demo` / `--allow-seatalk-send` on a link others can open.
