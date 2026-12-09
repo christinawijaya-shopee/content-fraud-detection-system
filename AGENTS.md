@@ -19,7 +19,7 @@ Why it matters (from the team whiteboard): P0 is direct loss, for example a coin
 | UI design | Viana |
 | Integration and website | the repo owner (Christina) |
 
-Real dummy CSV and its column names will be provided by the team later. When it arrives, adjust `cfd/contract.py` (see "Input contract").
+Real dummy CSV and its column names will be provided by the team later. When it arrives, adjust `cfd/contract.py` (see "Input contract"). Scope is the ID market only.
 
 ## How to run
 
@@ -29,7 +29,7 @@ Python 3 standard library only. Nothing to install. (pytest is not installed; te
 python scripts/make_dummy_data.py data/dummy_user_days.csv      # regenerate dummy input (seeded, deterministic)
 python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out [--blackbox dummy]
 python -m cfd.server   --input data/dummy_user_days.csv --port 8000 [--blackbox dummy]
-python -m unittest discover -s tests -t .                       # all tests (22 at the time of writing)
+python -m unittest discover -s tests -t .                       # all tests (23 at the time of writing)
 ```
 
 - Dashboard: http://127.0.0.1:8000/ . The server binds to localhost only.
@@ -64,14 +64,16 @@ user-day CSV ──► blackbox (interface; dummy for now) ───────
 
 Cycle table (default segment `ALL`):
 
-| Cycle | Min watch (min, cumulative) | Max coins for that cycle |
-| --- | --- | --- |
-| 1 | 5 | 400 |
-| 2 | 15 | 50,000 |
-| 3 | 45 | 75,000 |
-| 4 | 100 | 100,000 |
+| Cycle | Duration of the cycle (min) | Cumulative minutes (`min_duration_min` in the CSV) | Max coins of the cycle | Cumulative max coins |
+| --- | --- | --- | --- | --- |
+| 1 | 5 | 5 | 400 | 400 |
+| 2 | 15 | 20 | 50,000 | 50,400 |
+| 3 | 45 | 65 | 75,000 | 125,400 |
+| 4 | 100 | 165 | 100,000 | 225,400 |
 
-Both the minutes and the coins are **cumulative**: reaching cycle 3 needs 45 total minutes and allows 400 + 50,000 + 75,000 = 125,400 coins in total. Duration is inclusive: exactly 5 minutes qualifies for cycle 1.
+Source: Tisa's whitebox KB (`short-drama-coin-fraud-detection-rules.md`, given 2026-12-09). Both minutes and coins are **cumulative**. Finishing cycle 2 needs 5 + 15 = 20 total minutes and allows 400 + 50,000 = 50,400 coins in total. The CSV stores the cumulative minutes, so `min_duration_min` is 5, 20, 65, 165 (an earlier version of this repo wrongly used 5, 15, 45, 100). Minutes are inclusive: exactly 20 minutes unlocks cycle 2; under 5 minutes reaches no cycle and allows 0 coins. The values are for the dummy-data build and are not verified against production reward configuration.
+
+Tisa's worked examples are tests (`test_tisa_worked_examples_with_shipped_config`): 2 min / 500 coins fraud; 5 min / 500 coins fraud; 20 min / 50,400 coins normal; 30 min / 60,000 coins fraud.
 
 Definitions per user per day:
 - `allowed_by_cycle` = cumulative coins of cycles 1..`max_cycle` reached.
@@ -87,7 +89,7 @@ Definitions per user per day:
 | R5 | `CYCLE_DURATION_MISMATCH` | cycle reached is higher than the watch time unlocks (e.g. cycle 5 after 1 minute, which has happened in a real fraud case) |
 | ML | model name | flagged by the blackbox |
 
-R4 and R5 were added by us beyond the three rules on the whiteboard, to cover the cycle-5-after-1-minute case. Confirm with Tisa if they should stay.
+R1 to R3 are Tisa's `is_fraud_cycle_coin`, `is_fraud_duration` and `is_fraud_multi_withdraw` (`is_fraud` = any of them). R4 and R5 were added by us beyond Tisa's three rules, to cover the cycle-5-after-1-minute case; the team decided on 2026-12-09 to keep them.
 
 Config behaviour: rows have `effective_from` / `effective_to` (inclusive) so past days replay under the rules that applied then; a `segment` column allows per-segment rules and `ALL` is the fallback; an invalid table (cycle gaps, non-increasing minutes, overlaps) is rejected, and a missing rule raises an error instead of guessing a value.
 
@@ -121,9 +123,22 @@ Candidate features: coins claimed, coins withdrawn, max cycle, scroll depth, wat
 - The date picker lists the dates in the data.
 - The dummy data has no per-user timestamp, so replay order is just file order.
 
+## Real data mapping (for when the dummy CSV is replaced)
+
+From Tisa's KB. All ID tables. The first build uses dummy data, already filtered the same way (including `biz_id = 3` for coin claims, which is not in the table metadata, so the team will filter the dummy data instead).
+
+| Input column | Real source |
+| --- | --- |
+| `coins_claimed` | `drama_watch_reward_claimed_amt_1d` (successful Short Drama watch-task claims only), `video.video_mart_dws_activity_content_reward_user_1d_id`, `biz_id = 3`, summed per user and day |
+| `max_cycle` | `finish_circle_cnt_drama_task_1d`, same table: the highest cycle the user finished that day |
+| `watch_duration_min` | `wt_min_1d`, `idecbi_mkt.content_short_drama_user_tbl_1d`, **summed per `user_id` and `grass_date`** (a user has several entrypoint rows a day) |
+| `coins_withdrawn` | `drama_withdraw_amt_1d`, same reward table (an amount, not a count) |
+| `withdraw_count` | `count(*)` of the withdraw rows `group by user, date` (decided 2026-12-09; the amount column alone cannot give a count) |
+| `scroll_depth` | no source named yet; used only by the blackbox (Kak Juli) |
+
 ## Dummy data
 
-`scripts/make_dummy_data.py` (seed 42): 3 days (2026-12-07 to 2026-12-09), 500 normal users a day, plus planted users: 4 fixed whitebox cases (`F00001`-`F00004`), 26 random whitebox cases (`F00005`-`F00030`), and 8 blackbox-only cases (`M00001`-`M00008`). Expected result with `--blackbox dummy`: 38 abnormal users a day (30 whitebox, 8 ML) and no false positives on normal users. If you change the generator, regenerate and rerun the tests.
+`scripts/make_dummy_data.py` (seed 42): 3 days (2026-12-07 to 2026-12-09), 500 normal users a day, plus planted users, built on Tisa's cumulative minutes: 4 fixed whitebox cases (`F00001`-`F00004`), 26 random whitebox cases (`F00005`-`F00030`), and 8 blackbox-only cases (`M00001`-`M00008`). Expected result with `--blackbox dummy`: 38 abnormal users a day (30 whitebox, 8 ML) and no false positives on normal users. If you change the generator, regenerate and rerun the tests.
 
 ## Conventions
 
@@ -144,7 +159,8 @@ Not done / open:
 - Real dummy CSV and its column names (team will provide).
 - The real blackbox model and its reasons.
 - Should ML-only users count any coins as "abnormal"? Today they show 0 because their claims are within the allowed amount.
-- Confirm R4 and R5 with Tisa; confirm 1 coin = Rp 1.
+- Confirm 1 coin = Rp 1.
+- Whether the first non-dummy run still matches Tisa's KB: the cycle table is unverified against production reward configuration.
 - Seatalk sending (message text exists, nothing is sent).
 - Optional: an interface to edit the cycle rules (today: edit the CSV).
 - The repo is not committed beyond the initial commit; coordinate with the team before pushing.
