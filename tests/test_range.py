@@ -108,7 +108,7 @@ class RangeEndpointTests(unittest.TestCase):
         self.assertEqual(self.get(base, "start=2026-12-10&end=2026-12-08")[0], 400)
         self.assertEqual(self.get(base, "start=2030-01-01&end=2030-01-02")[0], 400)
 
-    def test_long_range_is_refused_before_the_ai_blackbox_runs(self):
+    def test_long_range_skips_the_ai_blackbox_and_says_so(self):
         state, _ = self.start()
 
         class Lazy:  # stands in for the LLM blackbox: it has detect_day, so it runs once per date
@@ -119,16 +119,18 @@ class RangeEndpointTests(unittest.TestCase):
                 return []
 
         state.detector = Lazy()
-        self.assertIsNotNone(range_payload(state, date(2026, 12, 8), date(2026, 12, 10)))  # 3 days is fine
+        short = range_payload(state, date(2026, 12, 8), date(2026, 12, 10))  # 3 days: the blackbox runs
+        self.assertEqual((Lazy.calls, short["blackbox_error"]), (3, None))
         Lazy.calls = 0
         first = state.user_days[0]
         base = date(2026, 12, 1)
         state.user_days = [dataclasses.replace(first, grass_date=base + timedelta(days=i))
                            for i in range(MAX_LLM_RANGE_DAYS + 1)]
-        with self.assertRaises(ValueError):
-            range_payload(state, base, base + timedelta(days=MAX_LLM_RANGE_DAYS))
-        self.assertEqual(Lazy.calls, 0)
-
+        state.cases = []  # the cases belonged to the replaced days
+        p = range_payload(state, base, base + timedelta(days=MAX_LLM_RANGE_DAYS))
+        self.assertEqual(Lazy.calls, 0)  # no API calls for a long range
+        self.assertIn(f"over {MAX_LLM_RANGE_DAYS} days", p["blackbox_error"])
+        self.assertEqual(p["range"]["days"], MAX_LLM_RANGE_DAYS + 1)  # the totals still come back
 
 if __name__ == "__main__":
     unittest.main()
