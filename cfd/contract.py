@@ -34,7 +34,7 @@ class UserDay:
     coins_withdrawn: int
     withdraw_count: int
     scroll_depth: int
-    # Optional real-viewing data (kakjuli format only); None = not provided
+    # Optional real-viewing data (viewing format only); None = not provided
     sd_watch_min: float | None = None
     raw_cycles: int | None = None  # source cycles/coins before demo scaling
     raw_coins: int | None = None

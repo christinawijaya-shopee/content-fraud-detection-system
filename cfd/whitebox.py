@@ -18,7 +18,7 @@ Rules (a user-day is abnormal if any fires):
 abnormal_coins = max(0, coins_claimed - min(allowed_by_cycle, allowed_by_duration)).
 Withdraw-only violations therefore report 0 abnormal coins.
 
-The multi-withdraw rule is ON for the hackathon, which runs on Tisa's dummy data (decided
+The multi-withdraw rule is ON for the hackathon, which runs on the whitebox team's dummy data (decided
 2026-12-09). The real withdraw source is not confirmed, so set CHECK_MULTI_WITHDRAW = False
 if the rule must be switched off; the withdraw_count input is unaffected.
 """

@@ -7,10 +7,10 @@ from pathlib import Path
 from cfd import whitebox
 from cfd.config import load_cycle_rules
 from cfd.contract import DataError
-from cfd.loaders import load_input, load_tisa
+from cfd.loaders import load_input, load_claims
 
 ROOT = Path(__file__).resolve().parent.parent
-TISA_DIR = ROOT / "data" / "tisa_dummy"
+CLAIMS_DIR = ROOT / "data" / "claims_v1"
 
 
 def write(path, header, rows):
@@ -30,14 +30,14 @@ def make_dir(reward, stay, account):
     return d
 
 
-class TisaLoaderTests(unittest.TestCase):
+class ClaimsLoaderTests(unittest.TestCase):
     def test_stay_summed_and_missing_stay_is_zero(self):
         d = make_dir(
             [["2026-12-08", "1", 50400, 2, 0], ["2026-12-08", "2", 400, 1, 0]],
             [["2026-12-08", "1", "entry_1", 8.0], ["2026-12-08", "1", "entry_2", 7.0], ["2026-12-08", "1", "entry_3", 5.0]],
             [],
         )
-        days = {u.user_id: u for u in load_tisa(d)}
+        days = {u.user_id: u for u in load_claims(d)}
         self.assertEqual(days["1"].watch_duration_min, 20.0)  # 8 + 7 + 5
         self.assertEqual(days["2"].watch_duration_min, 0.0)   # no stay row at all
         self.assertEqual(days["1"].grass_date, date(2026, 12, 8))
@@ -53,7 +53,7 @@ class TisaLoaderTests(unittest.TestCase):
             [7, "2", "2026-12-08", 3, 3, 200, 200],   # two successful drama withdraws
         ]
         d = make_dir([["2026-12-08", "1", 400, 1, 400], ["2026-12-08", "2", 400, 1, 400]], [], acct)
-        days = {u.user_id: u for u in load_tisa(d)}
+        days = {u.user_id: u for u in load_claims(d)}
         self.assertEqual(days["1"].withdraw_count, 1)
         self.assertEqual(days["2"].withdraw_count, 2)
 
@@ -61,23 +61,23 @@ class TisaLoaderTests(unittest.TestCase):
         d = make_dir([["2026-12-08", "1", 0, 0, 0]], [], [])
         (d / "dummy_sd_account_record.csv").unlink()
         with self.assertRaises(DataError):
-            load_tisa(d)
+            load_claims(d)
         write(d / "dummy_sd_account_record.csv", ["id", "user_id"], [])
         with self.assertRaises(DataError):
-            load_tisa(d)
+            load_claims(d)
 
     def test_unknown_format_rejected(self):
         with self.assertRaises(DataError):
             load_input(".", "parquet")
 
 
-@unittest.skipUnless((TISA_DIR / "dummy_sd_expected_result.csv").is_file(), "Tisa dummy data not in data/tisa_dummy")
-class TisaAnswerKeyTests(unittest.TestCase):
+@unittest.skipUnless((CLAIMS_DIR / "dummy_sd_expected_result.csv").is_file(), "claims dummy data not in data/claims_v1")
+class ClaimsAnswerKeyTests(unittest.TestCase):
     def test_whitebox_matches_answer_key_on_every_row(self):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
-        with open(TISA_DIR / "dummy_sd_expected_result.csv", newline="", encoding="utf-8") as fh:
+        with open(CLAIMS_DIR / "dummy_sd_expected_result.csv", newline="", encoding="utf-8") as fh:
             key = {(r["grass_date"], r["user_id"]): r for r in csv.DictReader(fh)}
-        days = load_tisa(TISA_DIR)
+        days = load_claims(CLAIMS_DIR)
         self.assertEqual(len(days), len(key))
         wrong = []
         for ud in days:
@@ -92,9 +92,9 @@ class TisaAnswerKeyTests(unittest.TestCase):
 
     def test_our_extra_rules_never_flag_a_user_the_key_calls_normal(self):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
-        with open(TISA_DIR / "dummy_sd_expected_result.csv", newline="", encoding="utf-8") as fh:
+        with open(CLAIMS_DIR / "dummy_sd_expected_result.csv", newline="", encoding="utf-8") as fh:
             key = {(r["grass_date"], r["user_id"]): r for r in csv.DictReader(fh)}
-        for ud in load_tisa(TISA_DIR):
+        for ud in load_claims(CLAIMS_DIR):
             case = whitebox.evaluate(ud, rs)
             if case is not None:
                 self.assertEqual(key[(ud.grass_date.isoformat(), ud.user_id)]["is_fraud"], "1", (ud.user_id, case.rules_violated))

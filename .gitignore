@@ -5,5 +5,5 @@ out/
 .env
 cache/
 
-# Kak Juli exports (~93 MB, from Hive; not for git)
-data/kak_juli/
+# The blackbox team exports (~93 MB, from Hive; not for git)
+data/viewing_full/

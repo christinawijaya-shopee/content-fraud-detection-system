@@ -84,8 +84,9 @@ def build_day(
         rules, by_cycle, by_duration, _ = whitebox.allowances(ud, ruleset)
         max_allowed = min(by_cycle, by_duration)
         excess = max(ud.coins_claimed - max_allowed, 0)
-        # viewing rules (CLAIM_VS_REAL_VIEWING, shown as R2) report coins claimed without real viewing as abnormal too
-        excess = max([excess] + [c.abnormal_coins for c in group if c.source == "whitebox"])
+        # the real-viewing rule (shown as R2) counts coins claimed without real viewing, and the blackbox
+        # gives an estimate (coins claimed x confidence); the largest figure per user counts once
+        excess = max([excess] + [c.abnormal_coins for c in group])
         # cycle 0 has no staytime requirement; undefined cycles show the highest defined one
         reached = min(ud.max_cycle, len(rules))
         required = rules[reached - 1].min_duration_min if reached >= 1 else 0

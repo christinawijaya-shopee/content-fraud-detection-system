@@ -38,9 +38,9 @@ def run(
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description="Run coin fraud detection for the given data.")
-    p.add_argument("--input", type=Path, required=True, help="user-day CSV, or the Tisa tables directory with --format tisa")
+    p.add_argument("--input", type=Path, required=True, help="user-day CSV, or the claims tables directory with --format claims")
     p.add_argument("--format", choices=FORMATS, default="csv")
-    p.add_argument("--sample-pct", type=float, default=100, help="kakjuli format: keep this %% of users")
+    p.add_argument("--sample-pct", type=float, default=100, help="viewing format: keep this %% of users")
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
     p.add_argument("--out-dir", type=Path, default=Path("out"))
     p.add_argument("--blackbox", choices=BLACKBOX_CHOICES, default="none",

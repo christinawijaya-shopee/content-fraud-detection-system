@@ -94,10 +94,10 @@ class ConfigTests(unittest.TestCase):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
         active = rs.rules_for("ALL", D)
         self.assertEqual([r.max_coin for r in active], [400, 50000, 75000, 100000])
-        # cumulative minutes from Tisa's table: 5, 5+15, 5+15+45, 5+15+45+100
+        # cumulative minutes from the whitebox team's table: 5, 5+15, 5+15+45, 5+15+45+100
         self.assertEqual([r.min_duration_min for r in active], [5, 20, 65, 165])
 
-    def test_tisa_worked_examples_with_shipped_config(self):
+    def test_claims_worked_examples_with_shipped_config(self):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
         cases = [  # (cycle finished, stay min, coins claimed, expect fraud)
             (0, 2, 500, True),     # no cycle reached, allowed 0

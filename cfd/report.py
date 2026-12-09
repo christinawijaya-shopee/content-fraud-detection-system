@@ -70,12 +70,8 @@ def format_seatalk_clear(day: date) -> str:
     return f"✅ Coin Fraud Alert — {_nice_date(day)}\n\nNo abnormal users detected."
 
 
-# Placeholder until the dashboard is deployed
-DASHBOARD_URL = "https://coin-fraud-dashboard.example.com (placeholder, not deployed yet)"
-
-
 def format_seatalk(summary: DailySummary, top_cases: list[AbnormalCase], dashboard_url: str | None = None) -> str:
-    """Human-readable daily alert: totals, why users were flagged, dashboard link."""
+    """Human-readable daily alert: totals and why users were flagged."""
     day_cases = [c for c in top_cases if c.grass_date == summary.grass_date]
     users: dict[str, dict] = {}
     for c in day_cases:
@@ -103,5 +99,6 @@ def format_seatalk(summary: DailySummary, top_cases: list[AbnormalCase], dashboa
     ]
     lines += [f"• {text}: {count:,} {'user' if count == 1 else 'users'}"
               for text, count in sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))]
-    lines += ["", f"Dashboard: {dashboard_url or DASHBOARD_URL}"]
+    if dashboard_url:  # no link line unless one is passed explicitly
+        lines += ["", f"Dashboard: {dashboard_url}"]
     return "\n".join(lines)

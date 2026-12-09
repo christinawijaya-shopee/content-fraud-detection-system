@@ -1,7 +1,7 @@
-"""Write the committed 1% sample of Kak Juli's tables (same users on every day).
+"""Write the committed 1% sample of the blackbox team's tables (same users on every day).
 
-  python scripts/make_kakjuli_sample.py [--pct 1]
-Reads data/kak_juli/ (full export, git-ignored) and writes data/kak_juli_sample/ with the same file
+  python scripts/make_viewing_sample.py [--pct 1]
+Reads data/viewing_full/ (full export, git-ignored) and writes data/viewing_sample/ with the same file
 names and columns. The user choice is the loader's own hash (cfd.loaders._kept), so loading the sample
 at the default --sample-pct 1 gives exactly what loading the full files at 1% gives.
 """
@@ -13,17 +13,17 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from cfd.loaders import KAKJULI_FILES, _kept  # noqa: E402
+from cfd.loaders import VIEWING_FILES, _kept  # noqa: E402
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--src", type=Path, default=Path("data/kak_juli"))
-    p.add_argument("--dst", type=Path, default=Path("data/kak_juli_sample"))
+    p.add_argument("--src", type=Path, default=Path("data/viewing_full"))
+    p.add_argument("--dst", type=Path, default=Path("data/viewing_sample"))
     p.add_argument("--pct", type=float, default=1)
     a = p.parse_args()
     a.dst.mkdir(parents=True, exist_ok=True)
-    for name in KAKJULI_FILES:
+    for name in VIEWING_FILES:
         n = kept = 0
         with open(a.src / name, newline="", encoding="utf-8-sig") as fi, \
              open(a.dst / name, "w", newline="", encoding="utf-8") as fo:

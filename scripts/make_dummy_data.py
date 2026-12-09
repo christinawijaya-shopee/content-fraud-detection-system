@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from cfd.contract import USER_DAY_COLUMNS  # noqa: E402
 
-# (cycle, cumulative minutes, cumulative coins) mirrors config/cycle_rules.csv (Tisa's table)
+# (cycle, cumulative minutes, cumulative coins) mirrors config/cycle_rules.csv (the whitebox team's table)
 CYCLES = [(1, 5, 400), (2, 20, 50400), (3, 65, 125400), (4, 165, 225400)]
 
 

@@ -105,7 +105,7 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(c.source, "blackbox")
         self.assertTrue(c.detail.startswith("confidence 0.9:"))
         self.assertEqual(json.loads(c.reasons)[0]["feature"], "claim_vs_allowed")
-        self.assertEqual(c.abnormal_coins, 0)
+        self.assertEqual(c.abnormal_coins, round(c.coins_claimed * 0.9))  # estimate = claimed x confidence
 
     def test_low_confidence_unknown_row_and_malformed_are_dropped(self):
         def answer(p):
