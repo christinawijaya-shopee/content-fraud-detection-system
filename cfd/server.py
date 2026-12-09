@@ -101,15 +101,22 @@ MAX_LLM_RANGE_DAYS = 7  # the AI blackbox runs once per date, so a long range wo
 
 
 def range_payload(state: State, start: date, end: date) -> dict:
-    """Cumulative dashboard payload for start..end. Raises ValueError for a bad or too long range."""
+    """Cumulative dashboard payload for start..end. Raises ValueError for a bad range (start after end, no data).
+
+    The AI blackbox runs once per date and costs API calls, so a range longer than MAX_LLM_RANGE_DAYS
+    is answered with the rule-based results only, and `blackbox_error` says so (the dashboard shows it)."""
     lazy = state.detector is not None and hasattr(state.detector, "detect_day")
     days = {ud.grass_date for ud in state.user_days if start <= ud.grass_date <= end}
-    if lazy and len(days) > MAX_LLM_RANGE_DAYS:
-        raise ValueError(f"With the AI blackbox on, pick at most {MAX_LLM_RANGE_DAYS} days "
-                         f"(it runs once per day and costs API calls). You picked {len(days)}.")
+    skip_blackbox = lazy and len(days) > MAX_LLM_RANGE_DAYS
     errors: list[str] = []
+    if skip_blackbox:
+        errors.append(f"Ranges over {MAX_LLM_RANGE_DAYS} days skip the AI blackbox, because it runs once per day "
+                      f"and costs API calls (you picked {len(days)} days). Pick {MAX_LLM_RANGE_DAYS} days or fewer "
+                      f"to include it.")
 
     def cases(day: date):
+        if skip_blackbox:
+            return [c for c in state.cases if c.grass_date == day]
         found, err = state.cases_for_day(day)
         if err:
             errors.append(err)
