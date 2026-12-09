@@ -37,8 +37,13 @@ class BuildDayTests(unittest.TestCase):
         self.assertEqual(p["kpis"]["abnormal_coins_withdrawn"], 50000)
 
     def test_sorted_by_excess_then_withdraw(self):
-        p = self.payload([ud("a", 1, 5, 500), ud("b", 1, 5, 900), ud("c", 1, 5, 400, 0, 3)])
-        self.assertEqual([r["user"] for r in p["rows"]], ["b", "a", "c"])
+        # a and c over-claim by the same amount; c withdrew more often, so c comes before a
+        p = self.payload([ud("a", 1, 5, 500), ud("b", 1, 5, 900), ud("c", 1, 5, 500, 0, 3)])
+        self.assertEqual([r["user"] for r in p["rows"]], ["b", "c", "a"])
+
+    def test_withdraw_only_user_is_listed_with_zero_abnormal_coins(self):
+        p = self.payload([ud("w", 1, 5, 400, 400, 4)])
+        self.assertEqual([(r["user"], r["excess"], r["rules"]) for r in p["rows"]], [("w", 0, ["R3"])])
 
     def test_other_days_excluded(self):
         other = UserDay(date(2026, 12, 9), "x", "ALL", 1, 5, 99999, 0, 0, 1)

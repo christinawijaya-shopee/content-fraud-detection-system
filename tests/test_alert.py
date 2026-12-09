@@ -33,15 +33,17 @@ class BuildMessageTests(unittest.TestCase):
         rs = load_cycle_rules(ROOT / "config" / "cycle_rules.csv")
         return whitebox.evaluate_all(load_user_days(sample_csv()), rs)
 
-    def test_message_has_label_counts_and_top_user(self):
+    def test_message_has_label_counts_and_dashboard_link(self):
         msg = build_message(date(2026, 12, 8), self.cases())
-        self.assertTrue(msg.startswith("[DUMMY DATA] [Coin fraud] 2026-12-08"))
-        self.assertIn("Abnormal users: 1", msg)
-        self.assertIn("bad: 500", msg)
+        self.assertTrue(msg.startswith("🚨 Coin Fraud Alert — 8 Dec 2026"))  # no label by default
+        self.assertTrue(build_message(date(2026, 12, 8), self.cases(), label="DUMMY DATA").startswith("[DUMMY DATA] 🚨 Coin Fraud Alert"))
+        self.assertIn("1 abnormal user flagged", msg)
+        self.assertIn("Abnormal coins: Rp 500", msg)
+        self.assertTrue(msg.rstrip().splitlines()[-1].startswith("Dashboard: "))
 
     def test_empty_label_and_no_cases(self):
         msg = build_message(date(2026, 12, 9), self.cases(), label="")
-        self.assertEqual(msg, "[Coin fraud] 2026-12-09\nNo abnormal users detected.")
+        self.assertEqual(msg, "✅ Coin Fraud Alert — 9 Dec 2026\n\nNo abnormal users detected.")
 
 
 class SendEndpointTests(unittest.TestCase):
@@ -82,7 +84,7 @@ class SendEndpointTests(unittest.TestCase):
         base = self.start(True, lambda u, m: sent.append(m) or {"message_id": "m1"})
         code, body = self.post(base)
         self.assertEqual((code, body["sent"], body["message_id"]), (200, True, "m1"))
-        self.assertIn("Abnormal users: 1", sent[0])
+        self.assertIn("1 abnormal user flagged", sent[0])
         self.assertEqual(self.post(base)[0], 429)
         self.assertEqual(len(sent), 1)
 

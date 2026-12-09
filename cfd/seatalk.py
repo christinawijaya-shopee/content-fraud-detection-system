@@ -33,7 +33,8 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 values[k.strip()] = v.strip()
-    for k in ("SEATALK_WEBHOOK_URL", "SEATALK_SIGNING_SECRET", "SEATALK_DATA_LABEL"):
+    for k in ("SEATALK_WEBHOOK_URL", "SEATALK_SIGNING_SECRET", "SEATALK_DATA_LABEL",
+              "OPENAI_API_KEY", "BLACKBOX_MODEL", "LLM_MAX_CALLS", "ASSISTANT_MODEL", "ASSISTANT_MAX_CALLS"):
         if os.environ.get(k):
             values[k] = os.environ[k]
     return values

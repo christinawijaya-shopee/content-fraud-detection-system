@@ -31,6 +31,8 @@ python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out [--blackbo
 python -m cfd.server   --input data/dummy_user_days.csv --port 8000 [--blackbox dummy]
 # Tisa's dummy tables (30 days, 38,111 user-days), a directory instead of one CSV:
 python -m cfd.server   --input data/tisa_dummy --format tisa --port 8000
+python -m cfd.server   --input data/kak_juli --format kakjuli --sample-pct 10 --port 8000   # Kak Juli's 1M-row tables, 10% of users
+python scripts/eval_kakjuli.py --sample-pct 10   # our flags vs her is_fraud_label (evaluation only)
 python -m cfd.pipeline --input data/tisa_dummy --format tisa --out-dir out
 python -m cfd.alert    --input data/tisa_dummy --format tisa --date 2026-12-09   # DRY RUN of the Seatalk summary; add --send to really send
 python -m cfd.server   --input data/tisa_dummy --format tisa --allow-seatalk-send # enables the dashboard's Send to Seatalk button
@@ -54,13 +56,15 @@ user-day CSV ──► blackbox (interface; dummy for now) ───────
 | `config/cycle_rules.csv` | Cycle rule table (data, not code). Edit this to change rules. |
 | `cfd/config.py` | Loads and validates the rule table; effective dates; segment fallback. |
 | `cfd/contract.py` | Shared input/output shapes: `UserDay`, `AbnormalCase`, CSV load/write. |
-| `cfd/loaders.py` | Input formats: `csv` (one row per user-day) and `tisa` (Tisa's reward, stay and account-record tables, joined into `UserDay`). |
+| `cfd/loaders.py` | Input formats: `csv` (one row per user-day), `tisa` (Tisa's reward, stay and account-record tables) and `kakjuli` (Kak Juli's two exported Hive tables, scaled to our rules). |
+| `cfd/viewing.py` | Kak Juli's viewing-vs-claim rules V1-V4 (real SD minutes vs claimed); run inside the whitebox when the input has `sd_watch_min`. |
 | `cfd/whitebox.py` | The deterministic rules (`allowances`, `evaluate`, `evaluate_all`). |
 | `cfd/blackbox.py` | `BlackboxDetector` interface, `NullBlackbox`, `DummyBlackbox` (demo only), `make_detector`. |
 | `cfd/report.py` | Daily summary and Seatalk message text (building only; nothing is sent here). |
 | `cfd/seatalk.py` | Posts one text message to the Seatalk group webhook. Dry-run unless `--send`. |
-| `cfd/alert.py` | Builds one day's fraud summary message (prefixed with a data label, default `[DUMMY DATA]`) and sends it with `--send`. |
+| `cfd/alert.py` | Builds one day's fraud summary message (no data label by default; optional prefix via `SEATALK_DATA_LABEL`) and sends it with `--send`. |
 | `cfd/api.py` | Builds the dashboard payload for one day (KPIs, rows, why-flagged). |
+| `cfd/assistant.py` | The dashboard's "Ask AI" helper: builds the facts for the picked section from the day payload and asks the OpenAI model. Read-only, key stays on the server, max 10 questions a minute and `ASSISTANT_MAX_CALLS` (300) a run. `POST /api/ask` (needs header `X-CFD-Confirm: 1`); on when `OPENAI_API_KEY` is set, off with `--no-assistant`. Tests use a fake transport (`tests/test_assistant.py`). |
 | `cfd/server.py` | Local HTTP server: `/`, `/api/dates`, `/api/day?date=`, `/api/status`, and `POST /api/seatalk/send?date=` (disabled unless started with `--allow-seatalk-send`; needs header `X-CFD-Confirm: 1`; max 1 send per 60 s). |
 | `cfd/pipeline.py` | Batch run writing `out/` files. |
 | `web/index.html` | Dashboard (Viana's design, single file, no build step). |
@@ -92,12 +96,12 @@ Definitions per user per day:
 | --- | --- | --- |
 | R1 | `CLAIM_EXCEEDS_CYCLE` | coins claimed > `allowed_by_cycle` |
 | R2 | `CLAIM_EXCEEDS_DURATION` | coins claimed > `allowed_by_duration` |
-| R3 | `WITHDRAW_COUNT_GT_1` | more than 1 withdrawal that day (0 is fine) |
+| R3 | `WITHDRAW_COUNT_GT_1` | more than 1 withdrawal that day (0 is fine). ON for the hackathon, which runs on Tisa's dummy data (decided 2026-12-09). It can be switched off with `CHECK_MULTI_WITHDRAW = False` in `cfd/whitebox.py` if the real withdraw source turns out to be wrong. |
 | R4 | `CYCLE_EXCEEDS_DEFINED` | cycle reached is not in the table (e.g. cycle 5) |
 | R5 | `CYCLE_DURATION_MISMATCH` | cycle reached is higher than the watch time unlocks (e.g. cycle 5 after 1 minute, which has happened in a real fraud case) |
 | ML | model name | flagged by the blackbox |
 
-R1 to R3 are Tisa's `is_fraud_cycle_coin`, `is_fraud_duration` and `is_fraud_multi_withdraw` (`is_fraud` = any of them). R4 and R5 were added by us beyond Tisa's three rules, to cover the cycle-5-after-1-minute case; the team decided on 2026-12-09 to keep them.
+R1 to R3 are Tisa's `is_fraud_cycle_coin`, `is_fraud_duration` and `is_fraud_multi_withdraw` (`is_fraud` = any of them). The dummy data has everything R3 needs (her account record table). On the real data the withdraw count source is only a proposal (see "Real data mapping"), so confirm it with Tisa before any real-data use. R4 and R5 were added by us beyond Tisa's three rules, to cover the cycle-5-after-1-minute case; the team decided on 2026-12-09 to keep them.
 
 Config behaviour: rows have `effective_from` / `effective_to` (inclusive) so past days replay under the rules that applied then; a `segment` column allows per-segment rules and `ALL` is the fallback; an invalid table (cycle gaps, non-increasing minutes, overlaps) is rejected, and a missing rule raises an error instead of guessing a value.
 
@@ -115,6 +119,12 @@ Definitions that matter:
 
 ## Blackbox
 
+**LLM blackbox (`--blackbox llm`, `cfd/llm_blackbox.py`):** sends only users who claimed coins and passed every whitebox rule to the OpenAI API (default `gpt-5.4`, env `BLACKBOX_MODEL`), grounded in `config/blackbox_kb.md` (distilled from Kak Juli's KB) plus the cycle table. It runs lazily per date, batches 40 rows, caches results in `cache/blackbox/` (git-ignored), and stops at `LLM_MAX_CALLS` (default 400). User ids are replaced by row ids in the request; only numeric behaviour features and history leave the machine. If the API fails the dashboard falls back to rules and shows a banner. Needs `OPENAI_API_KEY` in `.env`. Tests use a fake transport (`tests/test_llm_blackbox.py`); 66 tests total.
+
+**Blackbox is the LLM (decided 2026-12-09):** Kak Juli ran the pattern search in Data Studio v5 and mapped it into the KB; the LLM re-applies those patterns to new data. Blind test on Kak Juli's data (`scripts/eval_kakjuli_llm.py --views A`, her rules off, 2026-11-18, 2% sample, prompt v4, low reasoning effort, batches of 40): `gpt-5.4` catches 274 of 323 labelled fraud (84.8%) with 3 false positives; `gpt-5.4-mini` 260 of 323 with 3; batches of 15 no better; medium reasoning effort worse (196). It misses small-claim users with no SD row (indistinguishable from the 'Normal, no SD row' group). Labels are a curated generator, not production accuracy; the LLM output can vary between runs.
+Measured on Tisa's dummy data, 2026-12-09 (curated labels, not ground truth), prompt v2, min confidence 0.9: 933 examined, 123 flagged: 112 `normal_user` (13% of normals) and 10 of 71 stealth-fraud profile rows. Prompt v1 flagged 280 (258 normal). Still noisy: Tisa's normal users have wide coins-per-minute ranges, so numeric features barely separate her stealth profiles. Do not present as accurate; real data and Kak Juli's review are needed.
+
+
 Owner: Kak Juli. Plug in any class with `detect(user_days) -> list[AbnormalCase]` (see `cfd/blackbox.py`), return `source="blackbox"` and set `rules_violated` to the model name or version.
 
 **Explainability is a requirement.** Fill `AbnormalCase.reasons` with a JSON list of `{feature, value, typical, text}`. The dashboard shows each `text` under "Why flagged" when a row is clicked, so nothing else needs to change. SHAP-style top features work well for tree models.
@@ -128,6 +138,7 @@ Candidate features: coins claimed, coins withdrawn, max cycle, scroll depth, wat
 - Layout is fluid (works in split screen); the table scrolls sideways in its own box on narrow widths.
 - **Play** replays the selected date's abnormal users in input-file order to simulate a live feed; KPIs follow the replay; newest rows are highlighted on top; it stops when the day is complete. The replay adds **one user at a time** and the new row fades in. **Settings** has the speed (0.3 s, 0.6 s default, 1 s or 2 s per user), a Show filter (all, rule-based only, blackbox only) and rows shown. **Reset replay** shows the full day.
 - Click a row to expand **Why flagged**.
+- **Ask AI** (button bottom right, only when the server reports `assistant_enabled`): a chat panel, beside the dashboard on wide screens and a bottom sheet on narrow ones. **Pick section** lets the user click a KPI card, a table row, the table or the rule legend (`data-ask` attributes) so the question is about only that part. The answer is built from the picked section's data on the server; numbers are for the whole day, not the replay position. It explains what is shown and cannot change data or send messages. Answers come from a language model and can be wrong; the prompt tells it to say when the facts do not answer.
 - The date picker lists the dates in the data.
 - The dummy data has no per-user timestamp, so replay order is just file order.
 
@@ -144,11 +155,19 @@ From Tisa's KB. All ID tables. The first build uses dummy data, already filtered
 | `withdraw_count` | count of account records per user and day with `opt_type = 3` AND `state = 3` AND `drama_reward_withdraw_amount > 0` (successful drama withdraws, Tisa's definition). A plain `count(*)` is wrong: on Tisa's data it flags 6,253 rows that her answer key calls normal, because failed withdraws, withdraws without drama coins and other `opt_type` values are counted too. Her source is still a proposal, not confirmed. |
 | `scroll_depth` | no source named yet; used only by the blackbox (Kak Juli) |
 
+## Kak Juli's tables (`data/kak_juli/`, git-ignored, ~93 MB)
+
+`dev_idecbi_mkt.mkt_fraud_sd_dummy_reward_1d` and `..._sd_user_1d`, exported to CSV (1,000,000 reward rows, 935,000 SD rows; 7 days 2026-11-15..21; 105,000 labelled fraud). Query them only read-only via `di scheduler adhoc-task read-submit` (project `idecbi_mkt`, region SG). Use `--format kakjuli [--sample-pct N]`.
+- Her cycles equal her claimed minutes by construction (generator copies one from the other), and her coin rates (~30/cycle normal, ~54 fraud) are generator assumptions, unconfirmed with the task design.
+- **Hackathon scaling (demo only; the real cycle config replaces it):** minutes unchanged; `max_cycle` = cycles our rule table unlocks at those minutes (0-4); coins = min(1, raw coins / (33 x raw cycles)) x our cumulative limit. Withdraw count 1, scroll 0. R1/R2/R4/R5 therefore stay quiet; fraud is caught by her V1-V4 (`cfd/viewing.py`). Missing SD row = 0 minutes (her COALESCE), so the 5,000 "Normal, no SD row" users are flagged: a known false-positive group by her rules.
+- Abnormal coins for V1-V4 = coins claimed x share of claimed minutes with no real viewing.
+- Result on a 10% sample (`scripts/eval_kakjuli.py`): recall 100%, precision ~94.7% (false positives: look-alike heavy users via V3 about 3.6%, no-SD-row users via V1). Labels come from a curated generator, so this is not production accuracy.
+
 ## Tisa's dummy data (`data/tisa_dummy/`)
 
 Four CSVs from Tisa (copied unchanged from her package): `dummy_sd_reward_user_1d.csv`, `dummy_sd_user_stay_1d.csv`, `dummy_sd_account_record.csv`, and the answer key `dummy_sd_expected_result.csv`. 30 days (2026-11-10 to 2026-12-09), 38,111 user-days, 4,230 users, 1,634 fraud rows in her key, profiles `normal_user`, `fraudster_inflate`, `fraudster_bot`, `fraudster_multi_wd`, `fraudster_combo` and 33 hand-written `manual` scenarios (ids 1001-1030). Use `--format tisa`; the loader (`cfd/loaders.py`) joins the three input tables. `scroll_depth` has no source there, so it is 0 and the dummy blackbox flags nothing on this data.
 
-Verified 2026-12-09: our whitebox matches her answer key on all 38,111 rows for R1, R2 and R3 (`tests/test_loaders.py`, skipped if the files are absent), and flags exactly her 1,634 fraud rows. R4 and R5 fired on 574 rows, all fraud in her key, never alone, so on this data they add no new catches and no false positives. Her highest finished cycle is 4.
+Verified 2026-12-09: our whitebox matches her answer key on all 38,111 rows for R1, R2 and R3 (`tests/test_loaders.py`, skipped if the files are absent) and flags exactly her 1,634 fraud rows. R4 and R5 fired on 574 rows, all fraud in her key, never alone, so on this data they add no new catches and no false positives. Her highest finished cycle is 4.
 
 Replay order for her data is the order of the reward file, so hand-written scenarios come first on 8 and 9 Dec.
 
@@ -163,7 +182,7 @@ Replay order for her data is the order of the reward file, so hand-written scena
 - Python standard library only unless there is a strong reason; if you add a dependency, record it here and in the README.
 - Keep scoring logic deterministic and independent of the blackbox. The blackbox may add flags; it never changes whitebox results.
 - Validate inputs and config; do not silently invent values. A bad new data file must not break the running dashboard.
-- Seatalk: `cfd/seatalk.py` can post to the group webhook but is **dry-run unless `--send` is passed** (`python -m cfd.seatalk --test [--send]`). The daily summary (`cfd.alert`) and the dashboard's Send to Seatalk button (only with `--allow-seatalk-send`, with a confirm dialog and a 60 s limit) are the only senders; messages carry a `[DUMMY DATA]` label (`SEATALK_DATA_LABEL`, set empty for real data). Do not add automatic or scheduled sending without an explicit decision from the team. Secrets live in the git-ignored `.env` (`OPENAI_API_KEY`, `SEATALK_WEBHOOK_URL`, `SEATALK_SIGNING_SECRET`; template in `.env.example`); never print, log or commit them. One test message was sent to the group on 2026-12-09 with the plain text body format and was accepted. The signing secret is loaded but **not applied**: how to sign requests is not verified (the SeaTalk docs need a login), and the unsigned request was accepted anyway.
+- Seatalk: `cfd/seatalk.py` can post to the group webhook but is **dry-run unless `--send` is passed** (`python -m cfd.seatalk --test [--send]`). The daily summary (`cfd.alert`) and the dashboard's Send to Seatalk button (only with `--allow-seatalk-send`, with a confirm dialog and a 60 s limit) are the only senders; messages have no data label by default, because the bot posts in the team's hackathon group (optional prefix via `SEATALK_DATA_LABEL`). Do not add automatic or scheduled sending without an explicit decision from the team. Secrets live in the git-ignored `.env` (`OPENAI_API_KEY`, `SEATALK_WEBHOOK_URL`, `SEATALK_SIGNING_SECRET`; template in `.env.example`); never print, log or commit them. One test message was sent to the group on 2026-12-09 with the plain text body format and was accepted. The signing secret is loaded but **not applied**: how to sign requests is not verified (the SeaTalk docs need a login), and the unsigned request was accepted anyway.
 - Add or update a test for any rule, config or API change, and run the full suite before saying something works. State clearly what you did not verify.
 - Do not edit `data/dummy_user_days.csv` by hand; regenerate it. Do not edit the files in `data/tisa_dummy/`; they come from Tisa.
 - Do not commit `out/` or `__pycache__/` (already git-ignored).

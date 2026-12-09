@@ -5,9 +5,8 @@ Dry-run by default; nothing is sent unless `--send` is given.
     python -m cfd.alert --input data/tisa_dummy --format tisa --date 2026-12-09
     python -m cfd.alert --input data/tisa_dummy --format tisa --date 2026-12-09 --send
 
-The message starts with a data label (default "DUMMY DATA", override with the
-SEATALK_DATA_LABEL setting; set it empty for real data) so dummy results are never
-mistaken for real fraud.
+The message has no data label by default (the group is the team's hackathon group). To add
+a prefix such as "DUMMY DATA", set SEATALK_DATA_LABEL.
 """
 from __future__ import annotations
 
@@ -16,13 +15,14 @@ from datetime import date
 from pathlib import Path
 
 from . import seatalk, whitebox
-from .blackbox import make_detector
+from .blackbox import BLACKBOX_CHOICES, make_detector
+from .llm_blackbox import BlackboxError
 from .config import load_cycle_rules
 from .contract import AbnormalCase
 from .loaders import FORMATS, load_input
-from .report import format_seatalk, summarize
+from .report import format_seatalk, format_seatalk_clear, summarize
 
-DEFAULT_LABEL = "DUMMY DATA"
+DEFAULT_LABEL = ""  # no prefix by default; set SEATALK_DATA_LABEL to add one
 
 
 def build_message(day: date, cases: list[AbnormalCase], label: str = DEFAULT_LABEL) -> str:
@@ -30,7 +30,7 @@ def build_message(day: date, cases: list[AbnormalCase], label: str = DEFAULT_LAB
     summaries = summarize(day_cases)
     prefix = f"[{label}] " if label else ""
     if not summaries:
-        return f"{prefix}[Coin fraud] {day.isoformat()}\nNo abnormal users detected."
+        return prefix + format_seatalk_clear(day)
     return prefix + format_seatalk(summaries[0], day_cases)
 
 
@@ -43,15 +43,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--input", type=Path, required=True)
     p.add_argument("--format", choices=FORMATS, default="csv")
     p.add_argument("--rules", type=Path, default=Path("config/cycle_rules.csv"))
-    p.add_argument("--blackbox", choices=["none", "dummy"], default="none")
+    p.add_argument("--blackbox", choices=BLACKBOX_CHOICES, default="none")
     p.add_argument("--date", help="YYYY-MM-DD; default: the latest date in the data")
     p.add_argument("--send", action="store_true", help="actually send (otherwise dry run)")
     args = p.parse_args(argv)
 
     ruleset = load_cycle_rules(args.rules)
     user_days = load_input(args.input, args.format)
-    cases = whitebox.evaluate_all(user_days, ruleset) + make_detector(args.blackbox, ruleset).detect(user_days)
     day = date.fromisoformat(args.date) if args.date else max(ud.grass_date for ud in user_days)
+    cases = whitebox.evaluate_all(user_days, ruleset)
+    try:
+        detector = make_detector(args.blackbox, ruleset)
+        cases += detector.detect_day(day, user_days) if hasattr(detector, "detect_day") else detector.detect(user_days)
+    except BlackboxError as exc:
+        raise SystemExit(f"blackbox failed, nothing sent: {exc}")
     env = seatalk.load_env()
     message = build_message(day, cases, label_from_env(env))
     if not args.send:

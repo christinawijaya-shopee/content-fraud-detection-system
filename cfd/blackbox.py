@@ -84,7 +84,13 @@ class DummyBlackbox:
         return cases
 
 
+BLACKBOX_CHOICES = ("none", "dummy", "llm")
+
+
 def make_detector(name: str, ruleset) -> BlackboxDetector:
     if name == "dummy":
         return DummyBlackbox(ruleset)
+    if name == "llm":  # needs OPENAI_API_KEY; see cfd/llm_blackbox.py
+        from .llm_blackbox import LLMBlackbox
+        return LLMBlackbox.from_env(ruleset)
     return NullBlackbox()

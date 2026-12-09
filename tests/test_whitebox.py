@@ -59,6 +59,13 @@ class WhiteboxTests(unittest.TestCase):
         self.assertEqual(c.rules_violated, "WITHDRAW_COUNT_GT_1")
         self.assertEqual(c.abnormal_coins, 0)
 
+    def test_multi_withdraw_rule_can_be_switched_off(self):
+        whitebox.CHECK_MULTI_WITHDRAW = False
+        try:
+            self.assertIsNone(whitebox.evaluate(ud(1, 5, 400, withdraw_count=5), rules()))
+        finally:
+            whitebox.CHECK_MULTI_WITHDRAW = True
+
     def test_zero_withdrawals_is_fine(self):
         self.assertIsNone(whitebox.evaluate(ud(1, 5, 400, withdraw_count=0), rules()))
 

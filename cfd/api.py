@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 from . import whitebox
@@ -17,6 +18,10 @@ RULE_LEGEND = [
     ("R3", "WITHDRAW_COUNT_GT_1", "Withdraw > 1x / day"),
     ("R4", "CYCLE_EXCEEDS_DEFINED", "Cycle not defined in rules"),
     ("R5", "CYCLE_DURATION_MISMATCH", "Cycle higher than staytime unlocks"),
+    ("V1", "NO_REAL_VIEWING", "No real SD viewing that day"),
+    ("V2", "CLAIM_TIME_VS_VIEWING", "Claimed minutes far above real viewing"),
+    ("V3", "CYCLES_VS_VIEWING", "Many cycles, little real viewing"),
+    ("V4", "COINS_VS_VIEWING", "Many coins, little real viewing"),
 ]
 _CODE_TO_SHORT = {code: short for short, code, _ in RULE_LEGEND}
 BLACKBOX_SHORT = "ML"
@@ -42,6 +47,9 @@ def _why(group: list[AbnormalCase]) -> list[dict]:
                 items = json.loads(c.reasons or "[]")
             except ValueError:
                 items = []
+            m = re.match(r"confidence ([0-9.]+):", c.detail or "")
+            if m:
+                out.append({"kind": "ml", "text": f"Model confidence {m.group(1)} (an AI suggestion for an analyst to check, not proof)"})
             out += [{"kind": "ml", "text": i.get("text", "")} for i in items] or [
                 {"kind": "ml", "text": c.detail}
             ]
@@ -74,6 +82,8 @@ def build_day(
         rules, by_cycle, by_duration, _ = whitebox.allowances(ud, ruleset)
         max_allowed = min(by_cycle, by_duration)
         excess = max(ud.coins_claimed - max_allowed, 0)
+        # viewing rules (V1-V4) report coins claimed without real viewing as abnormal too
+        excess = max([excess] + [c.abnormal_coins for c in group if c.source == "whitebox"])
         # cycle 0 has no staytime requirement; undefined cycles show the highest defined one
         reached = min(ud.max_cycle, len(rules))
         required = rules[reached - 1].min_duration_min if reached >= 1 else 0

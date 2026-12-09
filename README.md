@@ -15,6 +15,8 @@ python -m cfd.pipeline --input data/dummy_user_days.csv --out-dir out
 python -m unittest discover -s tests -t .
 ```
 
+Kak Juli's tables (CSV exports in `data/kak_juli/`, git-ignored) run with `--format kakjuli --sample-pct 10`; see AGENTS.md for the hackathon scaling.
+
 Tisa's dummy tables (30 days) run with `--format tisa` and a directory:
 
 ```powershell
@@ -50,3 +52,5 @@ This schema is an assumption until the real CSV arrives; adjust `cfd/contract.py
 ## Whitebox rules
 
 See the docstring in `cfd/whitebox.py` for exact definitions. In short, a user-day is abnormal if coins claimed exceed the cumulative allowance by cycle reached or by watch duration, if there is more than one withdrawal, if the cycle is not defined, or if the cycle reached is higher than the watch time unlocks.
+
+**AI blackbox:** `--blackbox llm` uses the OpenAI API (key in `.env`, see `.env.example`) with `config/blackbox_kb.md`. Costs money per run (cached in `cache/`), sends anonymised numeric features only. Experimental: on Tisa's dummy data it flags many normal users.
